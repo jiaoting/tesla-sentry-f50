@@ -541,7 +541,7 @@ SOCK_TIMEOUT = 30               # 单连接读写超时秒数, 防慢连接长�
 # 升级方式: 从 GitHub 仓库拉 version.json (清单) 比对版本号, 再下 sentry-viewer.py 覆盖本机文件并重启。
 # 国内直连 raw.githubusercontent 与 fastly/testingcf.jsdelivr 会被 RST 或 TLS 干扰 (实测 1 秒内断开),
 # 下面这几个是逐个实测能通的 (数字为实测耗时); 全部并发竞速, 任一可用即可, 抖动时互相补位。
-APP_VERSION = "2026.11.29.010"
+APP_VERSION = "2026.11.29.011"
 VIEWER_BUILD = APP_VERSION
 OTA_REPOS = ["jiaoting/tesla-sentry-f50"]   # 仅保留作者仓库, 分支仍可选择
 OTA_DEFAULT_REPO = OTA_REPOS[0]
@@ -4128,7 +4128,7 @@ body.settings-open { overflow:hidden; }
       <div class="clockline"><span id="track-start"></span><output id="ptime">--:--:--</output><span id="track-end"></span></div>
       <div class="timeline-row"><div class="timeline"><div id="track-bands" aria-hidden="true"></div><div id="track-buffer" aria-hidden="true"></div><input type="range" id="seek" min="0" max="1" step="0.05" value="0" aria-label="录像时间"><output id="seek-hover" hidden></output><button id="trigger-marker" hidden>触发时刻</button></div></div>
       <div class="playtools">
-        <div class="playback-help"><div class="ph-line"><span class="ph-kb-t">画面</span><span class="ph-key">单击播放/暂停</span><span class="ph-key">右半屏长按<span class="ph-hold-rate">3</span>×快进</span><span class="ph-key">左半屏长按<span class="ph-hold-rate">3</span>×快退</span></div><div class="ph-line"><span class="ph-kb-t">键盘</span><span class="ph-key">空格播放/暂停</span><span class="ph-key">长按<span class="ph-hold-rate">3</span>×快进</span><span class="ph-key">←→1s</span><span class="ph-key">↑↓10s</span></div></div>
+        <div class="playback-help"><div class="ph-line"><span class="ph-kb-t">画面</span><span class="ph-key">单击播放/暂停</span><span class="ph-key">右半屏长按<span class="ph-hold-rate">3</span>×快进</span><span class="ph-key">左半屏长按<span class="ph-hold-rate">3</span>×快退</span><span class="ph-key">上下左右滑动临时改变速率</span></div><div class="ph-line"><span class="ph-kb-t">键盘</span><span class="ph-key">空格播放/暂停</span><span class="ph-key">长按<span class="ph-hold-rate">3</span>×快进</span><span class="ph-key">←→1s</span><span class="ph-key">↑↓10s</span></div></div>
         <div class="shuttle"><button id="skip-back" aria-label="回退十秒">−10s</button><button id="skip-back-one" aria-label="回退一秒">−1s</button><button id="ppbtn" aria-label="播放"><svg class="ic" aria-hidden="true" focusable="false"><use id="ppicon" href="#i-play"/></svg></button><button id="skip-next-one" aria-label="前进一秒">+1s</button><button id="skip-next" aria-label="前进十秒">+10s</button></div>
         <div class="viewtools"><button id="record-lock" disabled onclick="manageRecording('lock')" aria-pressed="false" title="锁定"><svg class="ic"><use href="#i-lock"/></svg><span>锁定</span></button><button id="record-delete" class="delbtn" disabled onclick="manageRecording('delete')" title="删除"><svg class="ic"><use href="#i-trash"/></svg><span>删除</span></button><button class="pdl" onclick="openExport()" title="导出"><svg class="ic"><use href="#i-download"/></svg></button><div class="qsel" id="bsel"><button class="qbtn" id="bbtn" title="画面亮度 1–4×" aria-label="画面亮度" aria-expanded="false" onclick="toggleBright(event)"><svg class="ic"><use href="#i-sun"/></svg></button><div class="bpop" id="bpop" onclick="event.stopPropagation()"><output id="bval">1.0×</output><div class="bslider"><input type="range" id="brange" min="1" max="4" step="0.1" value="1" aria-label="画面亮度" oninput="onBrightInput(this.value)" onchange="flashBright()"></div><button type="button" class="breset" onclick="setBright(1)">复位</button></div></div><button id="shotbtn" title="截屏下载" aria-label="截屏下载" onclick="captureFrame()"><svg class="ic"><use href="#i-camera"/></svg></button><div class="qsel" id="qsel"></div><select id="spdsel" aria-label="播放速度" title="播放速度" onchange="setSpeed(Number(this.value))"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="3">3×</option><option value="4">4×</option><option value="8">8×</option><option value="16">16×</option></select><button id="screenbtn" aria-label="全屏" title="全屏"><svg class="ic" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/></svg></button></div>
       </div>
@@ -8547,10 +8547,11 @@ function releasePictureSpeed() {
   else if (!wantedPlay) playAll();
   flashPlayer(baseRate + '×');
 }
-/* 长按已触发后: 上下滑动调节速率 (上滑加快, 下滑减慢), 横向位移忽略, 不与缩放平移/横向手势冲突。
+/* 长按已触发后: 上下左右滑动调节速率 (右/上加快, 左/下减慢), 位移按 横向-纵向 合成。
    需先滑出 RATE_SLIDE_TRIGGER 才生效, 区间内回到基准速率; 画面中心实时显示当前速率。
    与"上下滑动翻页"的隔离: 未长按时 #vgrid 是 touch-action:pan-y, 纵向滑动走浏览器原生页面滚动;
-   长按已触发后才把 touch-action 置 none 独占纵向手势用于调速, 松手恢复 pan-y, 两者互不重叠。 */
+   长按已触发后才把 touch-action 置 none 独占手势用于调速, 松手恢复 pan-y, 两者互不重叠。
+   长按已触发后缩放平移让位: pointermove 各分支都用 pictureHolding 守卫, 不会同时平移。 */
 function showHoldRate(r) {
   const shown = Math.round(r * 10) / 10;
   if (shown === lastFlashRate) return;
@@ -8564,8 +8565,8 @@ function applyHoldRate(r) {
   showHoldRate(r);
 }
 function adjustHoldRate(cx, cy) {
-  // 只响应纵向: 上滑加速、下滑减速; 横向位移忽略 (留给缩放平移或不响应)。
-  const disp = rateSlideAnchorY - cy;
+  // 上下左右都调速: 位移按 横向-纵向 合成, 右/上为正 (加速), 左/下为负 (减速)。
+  const disp = (cx - rateSlideAnchorX) - (cy - rateSlideAnchorY);
   if (Math.abs(disp) < RATE_SLIDE_TRIGGER) {
     if (pictureHoldRate !== rateSlideBase) applyHoldRate(rateSlideBase);
     return;

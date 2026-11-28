@@ -1,5 +1,5 @@
 {
-  "version": "2026.11.29.010",
+  "version": "2026.11.29.011",
   "date": "2026-11-29",
   "files": [
     "storage_allocation.py",
@@ -15,6 +15,9 @@
     "source_url": "https://johnvansickle.com/ffmpeg/releases/ffmpeg-7.0.2-arm64-static.tar.xz"
   },
   "notes": [
+    "长按快进/快退后调速恢复为上下左右滑动都生效（右/上加快、左/下减慢，位移按 横向-纵向 合成）；与缩放平移仍通过 pictureHolding 守卫互斥，与未长按时的上下滑动翻页通过 touch-action 切换隔离",
+    "播放界面快捷键说明补充：画面行新增「上下左右滑动临时改变速率」（既有的「左半屏长按 3× 快退」「右半屏长按 3× 快进」保留不变）",
+    "—— 以下为 2026.11.29.010 更新 ——",
     "修复播放画面上双指捏合无法放大：根因是 #vgrid 的 touch-action:pan-y 让浏览器对双指派发 pointercancel，Pointer Events 拿不到完整手势；改为触屏双指走 Touch Events（touchstart/move/end，规范明确不受 touch-action 的 cancel 影响），缩放宿主仍是整个 .watch-main（顶栏+画面+控制条一起），移动端浏览器全屏下逻辑相同",
     "长按快进/快退后调速只认上下滑动：上滑加速、下滑减速，横向位移忽略（避免与缩放平移/横向手势冲突）；与上下滑动翻页天然隔离——未长按时 pan-y 让纵向滑动走浏览器原生页面滚动，长按已触发后才置 none 独占纵向手势调速，松手恢复",
     "—— 以下为 2026.11.29.009 更新 ——",
