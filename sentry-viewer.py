@@ -541,7 +541,7 @@ SOCK_TIMEOUT = 30               # 单连接读写超时秒数, 防慢连接长�
 # 升级方式: 从 GitHub 仓库拉 version.json (清单) 比对版本号, 再下 sentry-viewer.py 覆盖本机文件并重启。
 # 国内直连 raw.githubusercontent 与 fastly/testingcf.jsdelivr 会被 RST 或 TLS 干扰 (实测 1 秒内断开),
 # 下面这几个是逐个实测能通的 (数字为实测耗时); 全部并发竞速, 任一可用即可, 抖动时互相补位。
-APP_VERSION = "2026.11.29.009"
+APP_VERSION = "2026.11.29.010"
 VIEWER_BUILD = APP_VERSION
 OTA_REPOS = ["jiaoting/tesla-sentry-f50"]   # 仅保留作者仓库, 分支仍可选择
 OTA_DEFAULT_REPO = OTA_REPOS[0]
@@ -8547,8 +8547,10 @@ function releasePictureSpeed() {
   else if (!wantedPlay) playAll();
   flashPlayer(baseRate + '×');
 }
-/* 长按已触发后: 上下左右滑动调节速率 (右移/上移加快, 左移/下移减慢)。
-   需先滑出 RATE_SLIDE_TRIGGER 才生效, 区间内回到基准速率; 画面中心实时显示当前速率。 */
+/* 长按已触发后: 上下滑动调节速率 (上滑加快, 下滑减慢), 横向位移忽略, 不与缩放平移/横向手势冲突。
+   需先滑出 RATE_SLIDE_TRIGGER 才生效, 区间内回到基准速率; 画面中心实时显示当前速率。
+   与"上下滑动翻页"的隔离: 未长按时 #vgrid 是 touch-action:pan-y, 纵向滑动走浏览器原生页面滚动;
+   长按已触发后才把 touch-action 置 none 独占纵向手势用于调速, 松手恢复 pan-y, 两者互不重叠。 */
 function showHoldRate(r) {
   const shown = Math.round(r * 10) / 10;
   if (shown === lastFlashRate) return;
@@ -8562,7 +8564,8 @@ function applyHoldRate(r) {
   showHoldRate(r);
 }
 function adjustHoldRate(cx, cy) {
-  const disp = (cx - rateSlideAnchorX) - (cy - rateSlideAnchorY); // 右/上为正, 左/下为负
+  // 只响应纵向: 上滑加速、下滑减速; 横向位移忽略 (留给缩放平移或不响应)。
+  const disp = rateSlideAnchorY - cy;
   if (Math.abs(disp) < RATE_SLIDE_TRIGGER) {
     if (pictureHoldRate !== rateSlideBase) applyHoldRate(rateSlideBase);
     return;
@@ -8578,7 +8581,8 @@ let pictureHoldStartX = 0, pictureHoldStartY = 0;
    按下后一旦手指明显移动 (滚动/拖动), 取消长按并抑制点击, 避免误触快进/快退或播放/暂停。 */
 byId('vgrid').addEventListener('pointerdown', event => {
   if (event.button !== 0 || event.target.closest('button') || !curClips.length) return;
-  if (pinchActive) return;   // 双指缩放进行中, 不启动长按快进/快退
+  if (pinchActive) return;   // 鼠标双指缩放进行中, 不启动长按快进/快退
+  if (touchPinching) return; // 触屏双指捏合进行中 (Touch Events 接管), 不启动长按快进/快退
   suppressPictureClick = false;
   pictureHoldStartX = event.clientX;
   pictureHoldStartY = event.clientY;
@@ -8729,6 +8733,13 @@ function zoomAt(cx, cy, factor) {
 }
 byId('vgrid').addEventListener('pointerdown', e => {
   if (e.pointerType === 'mouse' && e.button !== 0) return; // 仅鼠标左键参与平移
+  // 触屏双指捏合交给下面的 Touch Events 处理: #vgrid 是 touch-action:pan-y (保留单指纵向原生滚动),
+  // 浏览器在双指时会对每根手指派发 pointercancel, pinchPointers 收不齐 2 个, 双指状态由 Touch Events 维护。
+  // 触屏单指只记录平移起点, 由下面的 pointermove 分支处理。
+  if (e.pointerType === 'touch') {
+    if (viewScale !== 1) { panLastX = e.clientX; panLastY = e.clientY; }
+    return;
+  }
   pinchPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (pinchPointers.size === 2) {
     releasePictureSpeed();       // 取消单指长按快进/快退
@@ -8742,6 +8753,21 @@ byId('vgrid').addEventListener('pointerdown', e => {
   }
 });
 byId('vgrid').addEventListener('pointermove', e => {
+  // 触屏: 双指捏合由下面的 Touch Events 接管 (touch-action:pan-y 下 pointer 双指会被 cancel);
+  // 单指平移走这里, 不依赖 pinchPointers (touch 的 pointerdown 已不再填充它)。
+  if (e.pointerType === 'touch') {
+    if (touchPinching || pictureHolding || viewScale === 1) return;
+    const dx = e.clientX - panLastX, dy = e.clientY - panLastY;
+    if (Math.abs(dx) + Math.abs(dy) > 2) {
+      panLastX = e.clientX; panLastY = e.clientY;
+      suppressPictureClick = true;
+      viewTx += dx; viewTy += dy;
+      clampZoom();
+      applyZoomTransform();
+      e.preventDefault();
+    }
+    return;
+  }
   if (!pinchPointers.has(e.pointerId)) return;
   pinchPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (pinchActive && pinchPointers.size === 2 && !zoomingBlocked()) {
@@ -8786,6 +8812,54 @@ function onPinchPointerEnd(e) {
 byId('vgrid').addEventListener('pointerup', onPinchPointerEnd);
 byId('vgrid').addEventListener('pointercancel', onPinchPointerEnd);
 byId('vgrid').addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') onPinchPointerEnd(e); });
+/* 触屏双指捏合走 Touch Events: #vgrid 是 touch-action:pan-y (保留单指纵向原生滚动, 即"上下滑动翻页"),
+   Pointer Events 在双指时会被浏览器对每根手指派发 pointercancel, 拿不到完整手势;
+   Touch Events 不受 touch-action 的 cancel 影响, 可以稳定读到 touches[0]/touches[1], 所以双指缩放用
+   touchstart/move/end 实现。双指开始时取消长按、抑制 click, 缩放锚点取双指中点。
+   缩放宿主是整个 .watch-main (顶栏 + 画面 + 控制条一起), 与桌面端 Ctrl/Cmd+滚轮、触控板捏合走同一套
+   applyZoomTransform/clampZoom, 移动端浏览器全屏下逻辑相同;
+   iOS 强制横屏 (.force-landscape) 因宿主祖先带旋转变换坐标反算失准, zoomingBlocked 兜底禁用。 */
+let touchPinching = false, touchPinchStartDist = 1, touchPinchStartScale = 1;
+byId('vgrid').addEventListener('touchstart', e => {
+  if (e.touches.length !== 2) return;
+  if (zoomingBlocked()) return;
+  releasePictureSpeed();        // 双指优先, 取消单指长按快进/快退 (含未触发的计时中状态)
+  suppressPictureClick = true;  // 抑制缩放结束后的合成 click, 避免误触发播放/暂停
+  touchPinching = true;
+  const a = e.touches[0], b = e.touches[1];
+  touchPinchStartDist = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1;
+  touchPinchStartScale = viewScale;
+  e.preventDefault();           // 阻止浏览器任何默认双指手势
+}, { passive: false });
+byId('vgrid').addEventListener('touchmove', e => {
+  if (!touchPinching || e.touches.length !== 2) return;
+  const a = e.touches[0], b = e.touches[1];
+  const d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1;
+  const mx = (a.clientX + b.clientX) / 2, my = (a.clientY + b.clientY) / 2;
+  const next = Math.max(minViewScale(), Math.min(4, touchPinchStartScale * d / touchPinchStartDist));
+  if (next !== viewScale) {
+    // 以双指当前中点为锚: 中点下内容像素保持不动 (同时兼顾中点移动带来的平移)
+    const r = zoomHostRect();
+    const ax = (mx - r.left - viewTx) / viewScale;
+    const ay = (my - r.top - viewTy) / viewScale;
+    viewScale = next;
+    viewTx = mx - r.left - ax * next;
+    viewTy = my - r.top - ay * next;
+    clampZoom();
+    applyZoomTransform();
+  }
+  e.preventDefault();
+}, { passive: false });
+function onTouchPinchEnd(e) {
+  if (e.touches.length >= 2) return;
+  touchPinching = false;
+  // 双指抬起剩一指: 重置平移起点到当前位置, 避免用双指时的旧 panLastX/Y 导致画面跳动
+  if (e.touches.length === 1 && viewScale !== 1) {
+    panLastX = e.touches[0].clientX; panLastY = e.touches[0].clientY;
+  }
+}
+byId('vgrid').addEventListener('touchend', onTouchPinchEnd);
+byId('vgrid').addEventListener('touchcancel', onTouchPinchEnd);
 /* 桌面端: 仅 Ctrl+滚轮 / Mac Cmd+滚轮 (及触控板捏合, 浏览器会置 ctrlKey=true) 缩放播放界面, 以光标为锚;
    普通滚轮不拦截, 留给页面滚动。到达缩放极限时也不拦截。 */
 byId('vgrid').addEventListener('wheel', e => {
