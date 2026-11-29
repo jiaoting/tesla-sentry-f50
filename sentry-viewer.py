@@ -541,7 +541,7 @@ SOCK_TIMEOUT = 30               # 单连接读写超时秒数, 防慢连接长�
 # 升级方式: 从 GitHub 仓库拉 version.json (清单) 比对版本号, 再下 sentry-viewer.py 覆盖本机文件并重启。
 # 国内直连 raw.githubusercontent 与 fastly/testingcf.jsdelivr 会被 RST 或 TLS 干扰 (实测 1 秒内断开),
 # 下面这几个是逐个实测能通的 (数字为实测耗时); 全部并发竞速, 任一可用即可, 抖动时互相补位。
-APP_VERSION = "2026.11.29.017"
+APP_VERSION = "2026.11.29.018"
 VIEWER_BUILD = APP_VERSION
 OTA_REPOS = ["jiaoting/tesla-sentry-f50"]   # 仅保留作者仓库, 分支仍可选择
 OTA_DEFAULT_REPO = OTA_REPOS[0]
@@ -2740,13 +2740,22 @@ body.watching { overscroll-behavior:none; }
 .vcell video { transform-origin:50% 50%; will-change:transform; }
 .vcell.zoomed video { cursor:grab; }
 .vcell.zooming video { cursor:grabbing; }
-.vcell .czoom-tools { position:absolute; top:8px; right:8px; z-index:3; display:flex; flex-direction:row; align-items:flex-start; gap:6px; }
+.vcell .czoom-tools { position:absolute; top:8px; right:8px; z-index:3; display:flex; flex-direction:column; align-items:flex-end; gap:6px; }
+.vcell .czoom-toprow { display:flex; flex-direction:row; align-items:flex-start; gap:6px; }
 .vcell .czoom-reset { width:26px; height:26px; padding:0; border-radius:6px; border:1px solid rgba(255,255,255,.28); background:rgba(20,24,29,.78); color:#e8eef4; display:flex; align-items:center; justify-content:center; cursor:pointer; }
 .vcell .czoom-reset svg { width:16px; height:16px; }
 .vcell .czoom-map { position:relative; width:132px; height:74px; border-radius:6px; overflow:hidden; border:1px solid rgba(255,255,255,.24); background:#000; cursor:crosshair; opacity:.7; }
 .vcell .czoom-map canvas { width:100%; height:100%; display:block; }
 .vcell .czoom-map .czoom-vp { position:absolute; border:1.5px solid #5799cf; box-shadow:0 0 0 9999px rgba(0,0,0,.32); pointer-events:none; }
-@media (max-width:999px){ .vcell .czoom-tools { top:6px; right:6px; } .vcell .czoom-map { width:104px; height:58px; } }
+.vcell .czoom-zoombar { display:flex; flex-direction:row; align-items:center; gap:5px; padding:3px 6px; border-radius:6px; border:1px solid rgba(255,255,255,.24); background:rgba(20,24,29,.78); opacity:.88; }
+.vcell .czoom-zoombtn { width:24px; height:22px; padding:0; border-radius:4px; border:1px solid rgba(255,255,255,.25); background:rgba(255,255,255,.08); color:#e8eef4; display:flex; align-items:center; justify-content:center; cursor:pointer; font-size:16px; line-height:1; }
+.vcell .czoom-zoombtn:hover { background:rgba(255,255,255,.18); }
+.vcell .czoom-zoombtn:disabled { opacity:.35; cursor:default; }
+.vcell .czoom-slider { -webkit-appearance:none; appearance:none; width:120px; height:4px; border-radius:2px; background:rgba(255,255,255,.25); outline:none; cursor:pointer; margin:0; }
+.vcell .czoom-slider::-webkit-slider-thumb { -webkit-appearance:none; appearance:none; width:14px; height:14px; border-radius:50%; background:#5799cf; border:1px solid #fff; cursor:pointer; }
+.vcell .czoom-slider::-moz-range-thumb { width:14px; height:14px; border-radius:50%; background:#5799cf; border:1px solid #fff; cursor:pointer; }
+.vcell .czoom-zoomval { min-width:34px; text-align:right; font-size:11px; color:#c8d2dc; font-variant-numeric:tabular-nums; }
+@media (max-width:999px){ .vcell .czoom-tools { top:6px; right:6px; } .vcell .czoom-map { width:104px; height:58px; } .vcell .czoom-slider { width:90px; } }
 @keyframes cspin { to { transform:rotate(360deg); } }
 .infocard { background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:14px 16px 10px; max-width:980px; width:100%; margin:0 auto; box-shadow:var(--shadow); }
 .ic-top { display:flex; align-items:center; gap:10px; }
@@ -8929,8 +8938,9 @@ byId('vgrid').addEventListener('click', event => {
 /* ---------- 单路播放画面放大/缩小 (桌面右键, 仅全览以外的单路界面) ----------
    - 右键单击: 以点击点为中心逐级放大 (2 → 3 → 4 → 8×); 右键双击: 逐级缩小 (最小 1×)。
      单击动作延迟 ZOOM_DBL_MS 执行, 以便在窗口内识别第二次右键; 窗口内第二次右键判为缩小。
-   - 放大后按住右键拖动平移 (拖动过则不触发缩放, 由 camZoomMoved 守卫)。
+   - 放大后按住右键拖动平移: 一旦判定为拖动立即取消待执行的右键单击放大, 仅平移 (拖动绝不触发放大)。
    - 右上角 70% 透明缩略图显示当前可视区域, 点击/拖动都可定位; 缩略图右侧关闭图标恢复 100% 并收起。
+   - 缩略图下方缩放条: 左侧 − 逐级缩小 / 中间进度条拖动连续缩放 (1–8×) / 右侧 + 逐级放大 / 末尾百分比; 以画面中心为基准。
    变换作用在 .vcell 内的 video 上, transform-origin 为画面中心, .vcell 的 overflow:hidden 自然裁切。 */
 const ZOOM_STEPS = [1, 2, 3, 4, 8], ZOOM_MAX = 8, ZOOM_DBL_MS = 200;
 let camZoom = 1, camZoomX = 0, camZoomY = 0;
@@ -8960,6 +8970,20 @@ function applyCamZoom() {
   cell.classList.toggle('zoomed', on);
   if (on) { ensureZoomMap(cell); drawZoomMap(); }
   else removeZoomMap(cell);
+  syncZoomSlider();
+}
+/* 同步右上角缩放条的位置/按钮禁用态/百分比显示 (用户拖动滑块时不覆盖其值) */
+function syncZoomSlider() {
+  const cell = camZoomCell(); if (!cell) return;
+  const tools = cell.querySelector('.czoom-tools'); if (!tools) return;
+  const slider = tools.querySelector('.czoom-slider');
+  if (slider && document.activeElement !== slider) slider.value = String(camZoom);
+  const out = tools.querySelector('.czoom-out');
+  const inn = tools.querySelector('.czoom-in');
+  if (out) out.disabled = camZoom <= 1.001;
+  if (inn) inn.disabled = camZoom >= ZOOM_MAX - 1e-6;
+  const val = tools.querySelector('.czoom-zoomval');
+  if (val) val.textContent = Math.round(camZoom * 100) + '%';
 }
 function camZoomTo(next) {
   camZoom = Math.max(1, Math.min(ZOOM_MAX, next));
@@ -9051,8 +9075,40 @@ function ensureZoomMap(cell) {
     reset.type = 'button'; reset.className = 'czoom-reset'; reset.setAttribute('aria-label', '恢复画面到 100% 并收起缩略图');
     reset.innerHTML = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
     reset.onclick = e => { e.stopPropagation(); resetCamZoom(); };
-    tools.append(map, reset);
+    const toprow = document.createElement('div'); toprow.className = 'czoom-toprow';
+    toprow.append(map, reset);
+    // 缩放条: 左侧缩小按钮 / 中间可拖动进度条 / 右侧放大按钮 / 百分比
+    const zoombar = document.createElement('div'); zoombar.className = 'czoom-zoombar';
+    const btnOut = document.createElement('button');
+    btnOut.type = 'button'; btnOut.className = 'czoom-zoombtn czoom-out'; btnOut.setAttribute('aria-label', '缩小'); btnOut.textContent = '\u2212';
+    btnOut.onclick = e => {
+      e.stopPropagation();
+      const t = nextZoomStepOut();
+      if (t <= 1.001) { resetCamZoom(); flashPlayer('100%'); return; }
+      camZoomTo(t); flashPlayer(Math.round(camZoom * 100) + '%');
+    };
+    const btnIn = document.createElement('button');
+    btnIn.type = 'button'; btnIn.className = 'czoom-zoombtn czoom-in'; btnIn.setAttribute('aria-label', '放大'); btnIn.textContent = '+';
+    btnIn.onclick = e => {
+      e.stopPropagation();
+      const t = nextZoomStepIn();
+      if (Math.abs(t - camZoom) < 1e-6) { flashPlayer('已达最大 ' + ZOOM_MAX + '\u00d7'); return; }
+      camZoomTo(t); flashPlayer(Math.round(camZoom * 100) + '%');
+    };
+    const slider = document.createElement('input');
+    slider.type = 'range'; slider.className = 'czoom-slider'; slider.min = '1'; slider.max = String(ZOOM_MAX); slider.step = '0.1';
+    slider.setAttribute('aria-label', '拖动放大缩小');
+    slider.addEventListener('input', e => {
+      e.stopPropagation();
+      const v = parseFloat(slider.value);
+      if (v <= 1.001) resetCamZoom(); else camZoomTo(v);
+    });
+    slider.addEventListener('click', e => e.stopPropagation());
+    const val = document.createElement('span'); val.className = 'czoom-zoomval';
+    zoombar.append(btnOut, slider, btnIn, val);
+    tools.append(toprow, zoombar);
     cell.append(tools);
+    syncZoomSlider();
   }
   if (!camZoomMapTimer) camZoomMapTimer = setInterval(drawZoomMap, 400);
 }
@@ -9093,7 +9149,11 @@ byId('vgrid').addEventListener('pointermove', e => {
   if (!camZoomPressing) return;
   const dx = e.clientX - camZoomLastX, dy = e.clientY - camZoomLastY;
   camZoomLastX = e.clientX; camZoomLastY = e.clientY;
-  if (Math.abs(dx) + Math.abs(dy) > 2) camZoomMoved = true;
+  // 一旦判定为拖动 (右键按住移动), 取消待执行的右键单击放大, 仅平移
+  if (Math.abs(dx) + Math.abs(dy) > 2) {
+    camZoomMoved = true;
+    if (camZoomTimer) { clearTimeout(camZoomTimer); camZoomTimer = 0; }
+  }
   camZoomX += dx; camZoomY += dy;
   camZoomClamp(); applyCamZoom();
   e.preventDefault();
