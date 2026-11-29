@@ -541,7 +541,7 @@ SOCK_TIMEOUT = 30               # 单连接读写超时秒数, 防慢连接长�
 # 升级方式: 从 GitHub 仓库拉 version.json (清单) 比对版本号, 再下 sentry-viewer.py 覆盖本机文件并重启。
 # 国内直连 raw.githubusercontent 与 fastly/testingcf.jsdelivr 会被 RST 或 TLS 干扰 (实测 1 秒内断开),
 # 下面这几个是逐个实测能通的 (数字为实测耗时); 全部并发竞速, 任一可用即可, 抖动时互相补位。
-APP_VERSION = "2026.11.29.014"
+APP_VERSION = "2026.11.29.015"
 VIEWER_BUILD = APP_VERSION
 OTA_REPOS = ["jiaoting/tesla-sentry-f50"]   # 仅保留作者仓库, 分支仍可选择
 OTA_DEFAULT_REPO = OTA_REPOS[0]
@@ -4190,7 +4190,7 @@ body.settings-open { overflow:hidden; }
       <div class="clockline"><span id="track-start"></span><output id="ptime">--:--:--</output><span id="track-end"></span></div>
       <div class="timeline-row"><div class="timeline"><div id="track-bands" aria-hidden="true"></div><div id="track-buffer" aria-hidden="true"></div><input type="range" id="seek" min="0" max="1" step="0.05" value="0" aria-label="录像时间"><output id="seek-hover" hidden></output><button id="trigger-marker" hidden>触发时刻</button></div></div>
       <div class="playtools">
-        <div class="playback-help"><div class="ph-line ph-gallery"><span class="ph-kb-t">全览</span><span class="ph-key">单击画面进入单路</span><span class="ph-key">各摄像头右键单击/双击进入</span></div><div class="ph-line ph-single"><span class="ph-kb-t">画面</span><span class="ph-key">单击播放/暂停</span><span class="ph-key">长按<span class="ph-hold-rate">3</span>×快进</span><span class="ph-key">长按后左右拖动可临时改变速率</span></div><div class="ph-line ph-single"><span class="ph-kb-t">鼠标</span><span class="ph-key">右键单/双击 放大/缩小</span><span class="ph-key">按住右键拖动查看</span></div><div class="ph-line"><span class="ph-kb-t">键盘</span><span class="ph-key">空格播放/暂停</span><span class="ph-key">长按<span class="ph-hold-rate">3</span>×快进</span><span class="ph-key">←→1s</span><span class="ph-key">↑↓10s</span></div></div>
+        <div class="playback-help"><div class="ph-line ph-gallery"><span class="ph-kb-t">全览</span><span class="ph-key">单击画面进入单路</span><span class="ph-key">各摄像头右键单击/双击进入</span></div><div class="ph-line ph-single"><span class="ph-kb-t">画面</span><span class="ph-key">单击播放/暂停</span><span class="ph-key">长按<span class="ph-hold-rate">3</span>×快进</span><span class="ph-key">长按后左拖减慢 / 右拖加快</span></div><div class="ph-line ph-single"><span class="ph-kb-t">鼠标</span><span class="ph-key">右键单/双击 放大/缩小</span><span class="ph-key">按住右键拖动查看</span></div><div class="ph-line"><span class="ph-kb-t">键盘</span><span class="ph-key">空格播放/暂停</span><span class="ph-key">长按<span class="ph-hold-rate">3</span>×快进</span><span class="ph-key">←→1s</span><span class="ph-key">↑↓10s</span></div></div>
         <div class="shuttle"><button id="skip-back" aria-label="回退十秒">−10s</button><button id="skip-back-one" aria-label="回退一秒">−1s</button><button id="ppbtn" aria-label="播放"><svg class="ic" aria-hidden="true" focusable="false"><use id="ppicon" href="#i-play"/></svg></button><button id="skip-next-one" aria-label="前进一秒">+1s</button><button id="skip-next" aria-label="前进十秒">+10s</button></div>
         <div class="viewtools"><button id="record-lock" disabled onclick="manageRecording('lock')" aria-pressed="false" title="锁定"><svg class="ic"><use href="#i-lock"/></svg><span>锁定</span></button><button id="record-delete" class="delbtn" disabled onclick="manageRecording('delete')" title="删除"><svg class="ic"><use href="#i-trash"/></svg><span>删除</span></button><button class="pdl" onclick="openExport()" title="导出"><svg class="ic"><use href="#i-download"/></svg></button><div class="qsel" id="bsel"><button class="qbtn" id="bbtn" title="画面亮度 1–4×" aria-label="画面亮度" aria-expanded="false" onclick="toggleBright(event)"><svg class="ic"><use href="#i-sun"/></svg></button><div class="bpop" id="bpop" onclick="event.stopPropagation()"><output id="bval">1.0×</output><div class="bslider"><input type="range" id="brange" min="1" max="4" step="0.1" value="1" aria-label="画面亮度" oninput="onBrightInput(this.value)" onchange="flashBright()"></div><button type="button" class="breset" onclick="setBright(1)">复位</button></div></div><button id="shotbtn" title="截屏下载" aria-label="截屏下载" onclick="captureFrame()"><svg class="ic"><use href="#i-camera"/></svg></button><div class="qsel" id="qsel"></div><select id="spdsel" aria-label="播放速度" title="播放速度" onchange="setSpeed(Number(this.value))"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="3">3×</option><option value="4">4×</option><option value="8">8×</option><option value="16">16×</option></select><button id="screenbtn" aria-label="全屏" title="全屏"><svg class="ic" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/></svg></button></div>
       </div>
@@ -8795,16 +8795,16 @@ function wireFsControls() {
 }
 wireFsControls();
 let pictureHoldTimer = 0, pictureHolding = false, picturePrevPlaying = false, suppressPictureClick = false;
-/* 长按已触发后的速率调节: 长按一律快进, 速率随手指横向位置变化——
-   越靠近画面左右边缘越快, 越靠近画面中线越接近基准倍率。直接改 playbackRate。 */
+/* 长按已触发后的速率调节: 长按一律快进, 速率由手指横向位移决定——
+   以按下点为基准: 向右拖动变大, 向左拖动变小。直接改 playbackRate。 */
 let pictureHoldRate = 0;
-let holdCenterX = 0, rateSlideBase = 0, lastFlashRate = 0;
-const RATE_POS_DEADZONE = 10;        // 画面中线附近 ±px 保持基准速率, 避免抖动
-const RATE_POS_PX_PER_OCTAVE = 60;   // 每远离中线多少像素速率 ×2
+let rateSlideBase = 0, lastFlashRate = 0;
+const RATE_POS_DEADZONE = 10;        // 按下点附近 ±px 保持基准速率, 避免抖动
+const RATE_POS_PX_PER_OCTAVE = 60;   // 每位移多少像素速率 ×2 / ÷2
 function releasePictureSpeed() {
   clearTimeout(pictureHoldTimer); pictureHoldTimer = 0;
   const vg = byId('vgrid'); if (vg) vg.style.touchAction = ''; // 恢复原生滚动
-  pictureHoldRate = 0; holdCenterX = 0; rateSlideBase = 0; lastFlashRate = 0;
+  pictureHoldRate = 0; rateSlideBase = 0; lastFlashRate = 0;
   if (!pictureHolding) return;
   pictureHolding = false; suppressPictureClick = true;
   rateOverride = 0;
@@ -8814,9 +8814,9 @@ function releasePictureSpeed() {
   else if (!wantedPlay) playAll();
   flashPlayer(baseRate + '×');
 }
-/* 长按已触发后: 速率由手指当前横向位置决定 (不再是位移量)。
-   以画面中线为基准: 越靠左或越靠右 (远离中线) 快进越快, 靠近中线越接近基准倍率;
-   每远离中线 RATE_POS_PX_PER_OCTAVE 像素 ×2, 钳制 0.5~16×。
+/* 长按已触发后: 速率由手指横向位移决定 (以按下点 pictureHoldStartX 为锚点)。
+   向右拖动位移为正, 速率变大; 向左拖动位移为负, 速率变小;
+   死区 RATE_POS_DEADZONE 内保持基准倍率, 每移动 RATE_POS_PX_PER_OCTAVE 像素 ×2 或 ÷2, 钳制 0.5~16×。
    与"上下滑动翻页"的隔离: 未长按时 #vgrid 是 touch-action:pan-y, 纵向滑动走浏览器原生页面滚动;
    长按已触发后才把 touch-action 置 none 独占手势用于调速, 松手恢复 pan-y, 两者互不重叠。
    长按已触发后缩放平移让位: pointermove 各分支都用 pictureHolding 守卫, 不会同时平移。 */
@@ -8833,14 +8833,13 @@ function applyHoldRate(r) {
   showHoldRate(r);
 }
 function adjustHoldRate(cx) {
-  // outward = 手指距画面中线的横向距离, 越大越快 (左右两侧对称)
-  const outward = Math.abs(cx - holdCenterX);
+  const disp = cx - pictureHoldStartX; // 向右为正, 向左为负
   let r;
-  if (outward < RATE_POS_DEADZONE) {
+  if (Math.abs(disp) < RATE_POS_DEADZONE) {
     r = rateSlideBase;
   } else {
-    const steps = (outward - RATE_POS_DEADZONE) / RATE_POS_PX_PER_OCTAVE;
-    r = Math.max(0.5, Math.min(16, rateSlideBase * Math.pow(2, steps)));
+    const steps = (Math.abs(disp) - RATE_POS_DEADZONE) / RATE_POS_PX_PER_OCTAVE;
+    r = Math.max(0.5, Math.min(16, rateSlideBase * Math.pow(2, (disp > 0 ? 1 : -1) * steps)));
   }
   if (Math.abs(r - pictureHoldRate) > 0.001) applyHoldRate(r);
 }
@@ -8869,7 +8868,6 @@ byId('vgrid').addEventListener('pointerdown', event => {
     const rate = holdRate();
     pictureHoldRate = rate;
     rateSlideBase = rate;
-    holdCenterX = rect.left + rect.width / 2;
     byId('vgrid').style.touchAction = 'none'; // 长按期间屏蔽原生滚动, 左右滑动可调速
     rateOverride = rate;
     if (!picturePrevPlaying) playAll();
