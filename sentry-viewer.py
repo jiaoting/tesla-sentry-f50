@@ -541,7 +541,7 @@ SOCK_TIMEOUT = 30               # 单连接读写超时秒数, 防慢连接长�
 # 升级方式: 从 GitHub 仓库拉 version.json (清单) 比对版本号, 再下 sentry-viewer.py 覆盖本机文件并重启。
 # 国内直连 raw.githubusercontent 与 fastly/testingcf.jsdelivr 会被 RST 或 TLS 干扰 (实测 1 秒内断开),
 # 下面这几个是逐个实测能通的 (数字为实测耗时); 全部并发竞速, 任一可用即可, 抖动时互相补位。
-APP_VERSION = "2026.11.29.023"
+APP_VERSION = "2026.11.29.024"
 VIEWER_BUILD = APP_VERSION
 OTA_REPOS = ["jiaoting/tesla-sentry-f50"]   # 仅保留作者仓库, 分支仍可选择
 OTA_DEFAULT_REPO = OTA_REPOS[0]
@@ -8679,6 +8679,8 @@ function fsPinchAttach() {
     st.tx = Math.max(-mx, Math.min(mx, st.tx));
     st.ty = Math.max(-my, Math.min(my, st.ty));
   };
+  // iOS 竖屏强制横屏是把 #player 整体 rotate(90deg), 屏幕位移/中点要换算到视频本地坐标
+  const rotated = () => byId('player').classList.contains('force-landscape');
   const onDown = (e) => {
     if (e.target !== v) return;
     st.pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -8702,15 +8704,19 @@ function fsPinchAttach() {
       const ns = Math.max(1, Math.min(8, st.sScale * dist / st.sDist));
       const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
       const cx = v.clientWidth / 2, cy = v.clientHeight / 2;
+      // 旋转 90° 时屏幕坐标 -> 视频本地坐标: lx = screenY, ly = clientHeight - screenX
+      const ax = rotated() ? my : mx;
+      const ay = rotated() ? (v.clientHeight || 1) - mx : my;
       // 保持捏合中点下的内容点不动: t_new = mid - c - ((mid - c - t_start) / sScale) * ns
       st.scale = ns;
-      st.tx = mx - cx - ((mx - cx - st.sTx) * (ns / st.sScale));
-      st.ty = my - cy - ((my - cy - st.sTy) * (ns / st.sScale));
+      st.tx = ax - cx - ((ax - cx - st.sTx) * (ns / st.sScale));
+      st.ty = ay - cy - ((ay - cy - st.sTy) * (ns / st.sScale));
       clamp(); apply();
     } else if (st.mode === 'pan' && st.pts.size === 1) {
       e.preventDefault();
-      st.tx += e.clientX - st.lastX;
-      st.ty += e.clientY - st.lastY;
+      let dx = e.clientX - st.lastX, dy = e.clientY - st.lastY;
+      if (rotated()) { const t = dx; dx = dy; dy = -t; } // 屏幕位移换算到画面本地方向
+      st.tx += dx; st.ty += dy;
       st.lastX = e.clientX; st.lastY = e.clientY;
       clamp(); apply();
     }
@@ -8719,9 +8725,17 @@ function fsPinchAttach() {
     st.pts.delete(e.pointerId);
     if (st.pts.size === 0) {
       const gest = st.mode; st.mode = null;
+      if (gest) { // 捏合/平移结束后浏览器可能补发 click, 抑制误触播放/暂停
+        suppressPictureClick = true;
+        setTimeout(() => { suppressPictureClick = false; }, 400);
+      }
       if (!gest) {
         const now = Date.now();
-        if (st.scale > 1.001 && now - st.lastTap < 300) { st.scale = 1; st.tx = 0; st.ty = 0; apply(); }
+        if (st.scale > 1.001 && now - st.lastTap < 300) {
+          st.scale = 1; st.tx = 0; st.ty = 0; apply();
+          suppressPictureClick = true;
+          setTimeout(() => { suppressPictureClick = false; }, 400);
+        }
         st.lastTap = now;
       }
     } else if (st.pts.size === 1 && st.mode === 'pinch') {
@@ -8753,11 +8767,13 @@ function fsNativeRestore() {
   landscapeLocked = false;
   updateControls();
 }
-/* iOS 内联标准播放器全屏:
-   iOS webkitEnterFullscreen 原生全屏带系统级"拖动关闭"手势, 放大后单指平移会被识别为退出全屏,
-   且 DOM preventDefault 拦不住。改为内联 <video controls> 放进 fs-mobile 全屏容器: 画面仍是 iOS
-   标准播放器控件, 但 DOM 能收到触摸事件, fsPinch 的捏合缩放/平移可干净工作, 不再与系统关闭手势冲突。
-   controlsList 隐藏原生全屏按钮, 避免误点又进 webkitEnterFullscreen。退出/亮度/速率仍由 fs-ui 提供。 */
+/* iOS 页面内全屏:
+   iOS 的 webkitEnterFullscreen 原生全屏和元素全屏都带系统手势 (拖动/捏合 = 退出全屏), 网页无法拦截,
+   放大后单指平移必然被系统判为退出。所以 iOS 不再调用任何系统全屏 API, 改为页面内全屏:
+   fs-mobile 容器铺满视口 + 自定义控件层 (fs-ui), 并关闭视频原生 controls —— 原生控件层会吞掉触摸事件,
+   且 iOS 对带控件的视频有"捏合即进系统全屏"的手势, 会导致一放大就退出。
+   视频仍是 iOS 原生渲染; 播放/进度/亮度/速率/退出用 fs-ui, 缩放平移由 fsPinch 接管。
+   Android 仍走系统播放器原生全屏 (enterFsNative) 不变。 */
 let fsInline = false;
 function fsInlineCleanup() {
   if (!fsInline) return;
@@ -8765,17 +8781,17 @@ function fsInlineCleanup() {
   fsPinchDetach();
   const v = fsNativeVideo; fsNativeVideo = null;
   if (v) { try { v.controls = false; v.removeAttribute('controlslist'); v.style.filter = ''; } catch (e) {} }
+  byId('player').classList.remove('fs-inline');
   if (screen.orientation && screen.orientation.unlock) { try { screen.orientation.unlock(); } catch (e) {} }
   landscapeLocked = false;
 }
-/* 切片段时 showClip 会 replaceChildren 换掉视频元素, 把控件/亮度/捏合重新挂到新视频上 */
+/* 切片段时 showClip 会 replaceChildren 换掉视频元素, 把速率/捏合重新挂到新视频上 */
 function refreshFsInline() {
   if (!fsInline) return;
   const v = byId('vgrid').querySelector('video');
   if (!v) return;
   fsNativeVideo = v;
-  fsNativePrepare(v);
-  try { v.controls = true; v.setAttribute('controlslist', 'nofullscreen nodownload'); } catch (e) {}
+  try { v.controls = false; v.playbackRate = baseRate; v.style.filter = ''; } catch (e) {}
   fsPinchAttach();
 }
 async function enterFsInline() {
@@ -8783,19 +8799,15 @@ async function enterFsInline() {
   if (!v) { await enterFsMobile(); return; }
   fsInline = true;
   fsNativeVideo = v;
-  fsNativePrepare(v);
-  try { v.controls = true; v.setAttribute('controlslist', 'nofullscreen nodownload'); } catch (e) {}
+  try { v.controls = false; v.removeAttribute('controlslist'); v.playbackRate = baseRate; v.style.filter = ''; } catch (e) {}
   const player = byId('player');
-  player.classList.add('fs-mobile', 'fs-inline');
-  const ui = byId('fs-ui'); if (ui) ui.hidden = false; // 保留退出/亮度/速率按钮
+  player.classList.add('fs-mobile', 'fs-inline', 'expanded'); // 页面内全屏, 不调 requestFullscreen
+  const ui = byId('fs-ui'); if (ui) ui.hidden = false; // 退出/播放/进度/亮度/速率
   const grid = byId('vgrid'); if (grid) grid.style.touchAction = 'none';
-  let ok = false;
-  if (player.requestFullscreen) { try { await player.requestFullscreen(); ok = true; } catch (e) {} }
-  if (!ok && !document.fullscreenElement) player.classList.add('expanded');
-  await tryLockLandscape();
+  await tryLockLandscape(); // iOS 不支持方向锁时返回 false, 由下方 CSS 旋转兜底横屏
   syncForcedLandscape();
   layoutPlayer();
-  renderBright();
+  renderBright(); // 亮度由 #vgrid 的 filter 生效 (页面内全屏不需要再给 video 加 filter, 避免叠加两次)
   syncFsBar();
   fsPinchAttach();
 }
@@ -8875,9 +8887,14 @@ async function exitFsMobile() {
   layoutPlayer();
 }
 async function toggleFsMobile() { if (isFsMobile()) { await exitFsMobile(); return; } await enterFsNative(); }
-/* 全屏内手势: 上下滑动退出, 左右滑动调节进度 */
+/* 全屏内手势: 上下滑动退出, 左右滑动调节进度 (1× 时);
+   放大后单指平移交给 fsPinch, 双指捏合也交给 fsPinch, 这里不抢。 */
+const fsPointers = new Set();
 function fsOnPointerDown(e) {
-  if (!isFsMobile() || fsInline) return; // fs-inline 下平移/缩放由 fsPinch 接管, 不抢手势
+  if (!isFsMobile()) return;
+  fsPointers.add(e.pointerId);
+  if (fsPointers.size > 1) { fsTouch = null; return; } // 双指: 捏合归 fsPinch
+  if (fsInline && fsPinch && fsPinch.scale > 1.001) return; // 已放大: 单指平移归 fsPinch
   if (e.target.closest('.fs-bar, .fs-top, .telhud, .video-toolbar')) return; // 控件/信息条上不抢手势
   const sk = byId('fs-seek');
   fsTouch = { x: e.clientX, y: e.clientY, seekVal: Number(sk.value), seekW: sk.getBoundingClientRect().width || 1, axis: null };
@@ -8897,6 +8914,7 @@ function fsOnPointerMove(e) {
   }
 }
 function fsOnPointerUp(e) {
+  fsPointers.delete(e.pointerId);
   if (!fsTouch) return;
   const t = fsTouch; fsTouch = null;
   if (!t.axis) return;
@@ -8930,7 +8948,7 @@ function wireFsControls() {
     vw.addEventListener('pointerdown', fsOnPointerDown);
     vw.addEventListener('pointermove', fsOnPointerMove, { passive: false });
     vw.addEventListener('pointerup', fsOnPointerUp);
-    vw.addEventListener('pointercancel', () => { fsTouch = null; });
+    vw.addEventListener('pointercancel', e => { fsPointers.delete(e.pointerId); fsTouch = null; });
   }
   const pp = byId('fs-pp'); if (pp) pp.onclick = e => { e.stopPropagation(); togglePlay(); };
   const sk = byId('fs-seek');
@@ -9388,6 +9406,7 @@ document.addEventListener('keydown', e => {
   if (storageHelpButton) { const button = storageHelpButton; storageHelpClose(); button.focus(); return; }
   if (byId('expp').classList.contains('open')) { closeExport(); return; }
   if (document.fullscreenElement) return;
+  if (isFsMobile()) { exitFsMobile(); return; } // 页面内全屏: 先完整退出全屏层
   if (byId('player').classList.contains('expanded')) { byId('player').classList.remove('expanded'); layoutPlayer(); return; }
   closePlayer(); closePanel();
 });
