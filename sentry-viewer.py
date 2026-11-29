@@ -541,7 +541,7 @@ SOCK_TIMEOUT = 30               # 单连接读写超时秒数, 防慢连接长�
 # 升级方式: 从 GitHub 仓库拉 version.json (清单) 比对版本号, 再下 sentry-viewer.py 覆盖本机文件并重启。
 # 国内直连 raw.githubusercontent 与 fastly/testingcf.jsdelivr 会被 RST 或 TLS 干扰 (实测 1 秒内断开),
 # 下面这几个是逐个实测能通的 (数字为实测耗时); 全部并发竞速, 任一可用即可, 抖动时互相补位。
-APP_VERSION = "2026.11.29.027"
+APP_VERSION = "2026.11.30.028"
 VIEWER_BUILD = APP_VERSION
 OTA_REPOS = ["jiaoting/tesla-sentry-f50"]   # 仅保留作者仓库, 分支仍可选择
 OTA_DEFAULT_REPO = OTA_REPOS[0]
@@ -3777,6 +3777,13 @@ body.settings-open { overflow:hidden; }
   width:100vh; width:100dvh; height:100vw;
   transform-origin:top left; transform:rotate(90deg) translateY(-100%);
   z-index:1000;
+}
+/* 兜底: 即便 force-landscape 类被加到 fs-inline 上, 也不旋转 #player (保持竖直布局流 + 竖向滚动)。
+   正常路径由 syncForcedLandscape 用 !fsInline 跳过加类, 这里仅防残留/竞态。 */
+.player.fs-inline.force-landscape {
+  transform:none !important;
+  width:100vw !important; width:100dvw !important; height:100vh !important; height:100dvh !important;
+  top:0 !important; left:0 !important; right:auto !important; bottom:auto !important;
 }
 /* iOS 强制旋转时系统媒体查询仍是竖屏，单独保证所有驾驶信息图标处于同一行。 */
 .player.force-landscape .telhud {
@@ -8652,7 +8659,10 @@ function syncForcedLandscape() {
   if (fe && fe.tagName === 'VIDEO') { player.classList.remove('force-landscape'); return; }
   const fullscreen = !!fe || player.classList.contains('expanded');
   if (!fullscreen || landscapeLocked) player.classList.remove('force-landscape');
-  else if (matchMedia('(pointer:coarse)').matches && matchMedia('(orientation:portrait)').matches) player.classList.add('force-landscape');
+  // fs-inline 不整体旋转 #player: 保持竖直布局流, 控件在画面下方、可上下滑动到达;
+  // 整体旋转会把竖直 flex 流转成水平, 把控件挤出屏幕右侧且上下滑无法抵达 (028 修复)。
+  // force-landscape 仍对 fs-mobile (全屏 overlay 控件层) 生效。
+  else if (!fsInline && matchMedia('(pointer:coarse)').matches && matchMedia('(orientation:portrait)').matches) player.classList.add('force-landscape');
   else player.classList.remove('force-landscape');
   // 退出全屏后顶栏重新出现, 立即重算高度, 不等下一次 resize。
   if (window.syncHeaderHeight) window.syncHeaderHeight();
@@ -8806,7 +8816,7 @@ function fsPinchAttach() {
   v.addEventListener('pointermove', onMove, { passive: false });
   v.addEventListener('pointerup', onUp);
   v.addEventListener('pointercancel', onCancel);
-  try { v.style.touchAction = 'none'; } catch (err) {}
+  try { v.style.touchAction = fsInline ? 'pan-y' : 'none'; } catch (err) {}
   fsPinch = st;
 }
 let fsNativeVideo = null, fsNativeGuard = 0;
@@ -8877,8 +8887,8 @@ async function enterFsInline() {
   // 只靠 expanded 铺满视口 + fs-inline 标记 (视频原生渲染 + fsPinch 缩放 + force-landscape 旋转)。
   player.classList.add('fs-inline', 'expanded'); // 页面内全屏, 不调 requestFullscreen
   const ui = byId('fs-ui'); if (ui) ui.hidden = true; // 自定义控件层不出现, 进度条复用非全屏 #seek
-  const grid = byId('vgrid'); if (grid) grid.style.touchAction = 'none';
-  await tryLockLandscape(); // iOS 不支持方向锁时返回 false, 由下方 CSS 旋转兜底横屏
+  const grid = byId('vgrid'); if (grid) grid.style.touchAction = 'pan-y'; // 单指竖向原生滚动, 禁浏览器捏合 (fsPinch 接管)
+  await tryLockLandscape(); // iOS 不支持方向锁时返回 false; fs-inline 不旋转 #player, 保持竖直布局流
   syncForcedLandscape();
   layoutPlayer();
   renderBright(); // 亮度由 #vgrid 的 filter 生效
@@ -9074,7 +9084,7 @@ let fsPic = null;
 function releasePictureSpeed() {
   clearTimeout(pictureHoldTimer); pictureHoldTimer = 0;
   fsPic = null;
-  const vg = byId('vgrid'); if (vg && !fsInline) vg.style.touchAction = ''; // 恢复原生滚动 (fs-inline 由进/出全屏统一管理)
+  const vg = byId('vgrid'); if (vg) vg.style.touchAction = fsInline ? 'pan-y' : ''; // fs-inline 恢复 pan-y 原生竖向滚动; 非全屏恢复默认
   pictureHoldRate = 0; rateSlideBase = 0; lastFlashRate = 0;
   if (!pictureHolding) return;
   pictureHolding = false; suppressPictureClick = true;
@@ -9131,7 +9141,6 @@ byId('vgrid').addEventListener('pointerdown', event => {
   const rotated = fsInline && byId('player').classList.contains('force-landscape');
   pictureHoldStartX = rotated ? event.clientY : event.clientX;
   pictureHoldStartY = event.clientY;
-  if (fsInline) fsPic = { x: event.clientX, y: event.clientY, lx: event.clientX, ly: event.clientY, axis: null };
   const rect = byId('vgrid').getBoundingClientRect();
   const edge = Math.max(40, Math.min(64, rect.width * 0.14));
   // 两侧边缘: 点击不触发播放/暂停 (留给上下滚动), 但长按仍可快进
@@ -9166,29 +9175,13 @@ byId('vgrid').addEventListener('pointermove', event => {
     // 双指捏合 / 放大后平移归 fsPinch, 这里不抢
     if (fsPinch && (fsPinch.scale > 1.001 || fsPinch.pts.size > 1)) return;
     if (pictureHolding) { adjustHoldRate(localX); event.preventDefault(); return; }
-    if (fsPic) {
-      // 屏幕坐标位移判轴向 (上下翻页用屏幕空间更直观); 锁定轴向避免误触
-      const sdx = event.clientX - fsPic.x;
-      const sdy = event.clientY - fsPic.y;
-      if (!fsPic.axis) {
-        if (Math.hypot(sdx, sdy) < 8) return;
-        fsPic.axis = Math.abs(sdy) > Math.abs(sdx) ? 'v' : 'h';
-        clearTimeout(pictureHoldTimer); pictureHoldTimer = 0; // 已拖动, 取消长按
-        fsPic.lx = event.clientX; fsPic.ly = event.clientY;
-        suppressPictureClick = true;
-      }
-      if (fsPic.axis === 'v') {
-        // 竖向滑动 = 翻页滚动 .pscroll; 旋转 90° 时本地滚动轴 (Y) = -屏幕 X, 需换算
-        const ps = byId('pscroll');
-        if (ps) {
-          const delta = rotated ? -(event.clientX - fsPic.lx) : -(event.clientY - fsPic.ly);
-          ps.scrollTop += delta;
-        }
-      }
-      fsPic.lx = event.clientX; fsPic.ly = event.clientY;
-      event.preventDefault(); // 独占手势, 不让浏览器滚动/缩放干扰
-      return;
+    // 未长按时不 preventDefault: touch-action:pan-y 让浏览器原生竖向滚动 (上下滑翻页, 带惯性);
+    // 手指明显移动时取消挂起的长按并抑制点击, 避免滚动误触快进/播放暂停。
+    if (pictureHoldTimer && Math.hypot(event.clientX - pictureHoldStartX, event.clientY - pictureHoldStartY) > 8) {
+      clearTimeout(pictureHoldTimer); pictureHoldTimer = 0;
+      suppressPictureClick = true;
     }
+    return;
   }
   if (pictureHolding) {
     adjustHoldRate(event.clientX);
