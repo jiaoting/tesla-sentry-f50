@@ -541,7 +541,7 @@ SOCK_TIMEOUT = 30               # 单连接读写超时秒数, 防慢连接长�
 # 升级方式: 从 GitHub 仓库拉 version.json (清单) 比对版本号, 再下 sentry-viewer.py 覆盖本机文件并重启。
 # 国内直连 raw.githubusercontent 与 fastly/testingcf.jsdelivr 会被 RST 或 TLS 干扰 (实测 1 秒内断开),
 # 下面这几个是逐个实测能通的 (数字为实测耗时); 全部并发竞速, 任一可用即可, 抖动时互相补位。
-APP_VERSION = "2026.11.29.021"
+APP_VERSION = "2026.11.29.022"
 VIEWER_BUILD = APP_VERSION
 OTA_REPOS = ["jiaoting/tesla-sentry-f50"]   # 仅保留作者仓库, 分支仍可选择
 OTA_DEFAULT_REPO = OTA_REPOS[0]
@@ -5075,6 +5075,14 @@ function setBright(v) {
   try { localStorage.setItem('tsf-bright', String(vbright)); } catch (e) {}
   flashPlayer(vbright === 1 ? '亮度 正常' : '亮度 ' + vbright.toFixed(1) + '×');
 }
+/* 打开/切换事件时把亮度恢复到默认 1×: 只同步显示与本地存储, 不弹提示, 避免每次切事件都闪一下。
+   同事件内切换片段 (showClip) 不调用此处, 不会被重置。 */
+function resetBrightOnEvent() {
+  if (vbright === 1) return;
+  vbright = 1;
+  renderBright();
+  try { localStorage.setItem('tsf-bright', '1'); } catch (e) {}
+}
 const CATS_NAME = __CAT_NAMES__;
 CATS_NAME.SentryClips = '哨兵录像';
 /* event.json 里的 reason → 中文名 (reason 是自由文本, 新值靠前缀匹配兜底) */
@@ -6159,6 +6167,7 @@ async function openPlayer(ev, live = false, camera = '', clipName = '') {
   const firstOpen = !byId('player').classList.contains('open');
   if (firstOpen) listScroll = window.scrollY;
   closePlayback();
+  resetBrightOnEvent(); // 切换/打开事件: 亮度恢复默认 1× (同事件内切片段不会走到这里)
   const ticket = sessionId;
   liveMode = live;
   liveView = 'all';
