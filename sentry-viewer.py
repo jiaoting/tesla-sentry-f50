@@ -541,7 +541,7 @@ SOCK_TIMEOUT = 30               # 单连接读写超时秒数, 防慢连接长�
 # 升级方式: 从 GitHub 仓库拉 version.json (清单) 比对版本号, 再下 sentry-viewer.py 覆盖本机文件并重启。
 # 国内直连 raw.githubusercontent 与 fastly/testingcf.jsdelivr 会被 RST 或 TLS 干扰 (实测 1 秒内断开),
 # 下面这几个是逐个实测能通的 (数字为实测耗时); 全部并发竞速, 任一可用即可, 抖动时互相补位。
-APP_VERSION = "2026.11.29.022"
+APP_VERSION = "2026.11.29.023"
 VIEWER_BUILD = APP_VERSION
 OTA_REPOS = ["jiaoting/tesla-sentry-f50"]   # 仅保留作者仓库, 分支仍可选择
 OTA_DEFAULT_REPO = OTA_REPOS[0]
@@ -6869,6 +6869,7 @@ function showClip(ix, offset, continuous = false, seekStartup = false) {
   const metaFile = group.vids.find(v => v.cam === camSel) || group.vids[0];
   loadTelemetry(metaFile.url, cur.meta);
   byId('startmask').classList.remove('show');
+  refreshFsInline(); // iOS 内联全屏: 切片段换了视频元素, 重新挂控件/亮度/捏合
 }
 
 function renderInfo() {
@@ -8416,6 +8417,7 @@ function closePlayer() {
   closeExport(); closeQ();
   if (!byId('player').classList.contains('open')) return;
   if (isFsMobile()) {
+    fsInlineCleanup(); // 还原 iOS 内联全屏给视频加的控件/滤镜/捏合监听
     // 离开播放器前退出移动端全屏, 避免残留全屏层/方向锁
     byId('player').classList.remove('fs-mobile', 'fs-tel-hidden');
     const ui = byId('fs-ui'); if (ui) ui.hidden = true;
@@ -8570,8 +8572,8 @@ document.addEventListener('fullscreenchange', () => {
   // 进入全屏时尝试锁横屏 (Android 系统播放器 requestFullscreen 走这里; iOS webkit 方式不触发此事件)
   if (fe) tryLockLandscape();
   syncForcedLandscape();
-  // 系统播放器 (video 原生全屏) 退出后清理进入前加的亮度滤镜
-  if (fsNativeVideo && document.fullscreenElement !== fsNativeVideo) fsNativeRestore();
+  // 系统播放器 (video 原生全屏) 退出后清理进入前加的亮度滤镜; fs-inline 不走原生全屏, 跳过
+  if (fsNativeVideo && !fsInline && document.fullscreenElement !== fsNativeVideo) fsNativeRestore();
   // 系统退出全屏 (如浏览器返回/手势) 时同步退出自定义全屏层
   if (isFsMobile() && !document.fullscreenElement && !byId('player').classList.contains('expanded')) exitFsMobile();
 });
@@ -8647,9 +8649,10 @@ byId('screenbtn').onclick = togglePlayerFullscreen;
 /* 移动端系统播放器全屏: 捏合缩放 + 单指平移。
    Android 系统播放器原生全屏支持捏合放大但放大后无法拖动平移, 这里用 CSS transform 接管缩放/平移
    (transform-origin 居中, 以捏合中点为缩放中心, 平移钳制避免露黑边), 并设 touch-action:none 抑制
-   浏览器默认捏合, 避免双重缩放。双击可重置。仅在 <video> 系统播放器全屏 (enterFsNative) 启用;
-   自定义全屏层 (fs-mobile) 不启用以免与既有手势冲突。iOS 原生全屏由系统接管、DOM 收不到触摸事件,
-   此模块自然不生效 (iOS 系统播放器本身也无捏合放大)。 */
+   浏览器默认捏合, 避免双重缩放。双击可重置。仅在 <video> 全屏 (enterFsNative / iOS enterFsInline) 启用;
+   自定义全屏层 (fs-mobile) 不启用以免与既有手势冲突。iOS 因 webkitEnterFullscreen 原生全屏带有
+   系统级"拖动关闭"手势 (放大后单指平移会被识别为退出全屏, DOM preventDefault 拦不住), 改走
+   enterFsInline 内联标准播放器全屏, DOM 能收到触摸事件, 此模块在 iOS 同样生效。 */
 let fsPinch = null;
 function fsPinchDetach() {
   const st = fsPinch; if (!st) return; fsPinch = null;
@@ -8696,7 +8699,7 @@ function fsPinchAttach() {
       e.preventDefault();
       const [a, b] = [...st.pts.values()];
       const dist = Math.hypot(a.x - b.x, a.y - b.y) || 1;
-      const ns = Math.max(1, Math.min(4, st.sScale * dist / st.sDist));
+      const ns = Math.max(1, Math.min(8, st.sScale * dist / st.sDist));
       const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
       const cx = v.clientWidth / 2, cy = v.clientHeight / 2;
       // 保持捏合中点下的内容点不动: t_new = mid - c - ((mid - c - t_start) / sScale) * ns
@@ -8750,9 +8753,57 @@ function fsNativeRestore() {
   landscapeLocked = false;
   updateControls();
 }
+/* iOS 内联标准播放器全屏:
+   iOS webkitEnterFullscreen 原生全屏带系统级"拖动关闭"手势, 放大后单指平移会被识别为退出全屏,
+   且 DOM preventDefault 拦不住。改为内联 <video controls> 放进 fs-mobile 全屏容器: 画面仍是 iOS
+   标准播放器控件, 但 DOM 能收到触摸事件, fsPinch 的捏合缩放/平移可干净工作, 不再与系统关闭手势冲突。
+   controlsList 隐藏原生全屏按钮, 避免误点又进 webkitEnterFullscreen。退出/亮度/速率仍由 fs-ui 提供。 */
+let fsInline = false;
+function fsInlineCleanup() {
+  if (!fsInline) return;
+  fsInline = false;
+  fsPinchDetach();
+  const v = fsNativeVideo; fsNativeVideo = null;
+  if (v) { try { v.controls = false; v.removeAttribute('controlslist'); v.style.filter = ''; } catch (e) {} }
+  if (screen.orientation && screen.orientation.unlock) { try { screen.orientation.unlock(); } catch (e) {} }
+  landscapeLocked = false;
+}
+/* 切片段时 showClip 会 replaceChildren 换掉视频元素, 把控件/亮度/捏合重新挂到新视频上 */
+function refreshFsInline() {
+  if (!fsInline) return;
+  const v = byId('vgrid').querySelector('video');
+  if (!v) return;
+  fsNativeVideo = v;
+  fsNativePrepare(v);
+  try { v.controls = true; v.setAttribute('controlslist', 'nofullscreen nodownload'); } catch (e) {}
+  fsPinchAttach();
+}
+async function enterFsInline() {
+  const v = byId('vgrid').querySelector('video');
+  if (!v) { await enterFsMobile(); return; }
+  fsInline = true;
+  fsNativeVideo = v;
+  fsNativePrepare(v);
+  try { v.controls = true; v.setAttribute('controlslist', 'nofullscreen nodownload'); } catch (e) {}
+  const player = byId('player');
+  player.classList.add('fs-mobile', 'fs-inline');
+  const ui = byId('fs-ui'); if (ui) ui.hidden = false; // 保留退出/亮度/速率按钮
+  const grid = byId('vgrid'); if (grid) grid.style.touchAction = 'none';
+  let ok = false;
+  if (player.requestFullscreen) { try { await player.requestFullscreen(); ok = true; } catch (e) {} }
+  if (!ok && !document.fullscreenElement) player.classList.add('expanded');
+  await tryLockLandscape();
+  syncForcedLandscape();
+  layoutPlayer();
+  renderBright();
+  syncFsBar();
+  fsPinchAttach();
+}
 async function enterFsNative() {
   const v = byId('vgrid').querySelector('video');
   if (!v) { await enterFsMobile(); return; } // 还没有可全屏的视频时退回自定义层
+  // iOS: 原生全屏的拖动关闭手势会导致放大后平移退出, 改走内联标准播放器全屏 (仍用 iOS 标准播放器控件)
+  if (IS_IOS) { await enterFsInline(); return; }
   fsNativeVideo = v;
   fsNativePrepare(v);
   fsPinchAttach(); // 挂上捏合缩放/平移; 若原生全屏没起来, fsNativeRestore 会卸载
@@ -8811,6 +8862,7 @@ async function enterFsMobile() {
   syncFsBar();
 }
 async function exitFsMobile() {
+  fsInlineCleanup(); // 退出 iOS 内联全屏: 还原视频控件/亮度滤镜/捏合监听
   const player = byId('player');
   player.classList.remove('fs-mobile', 'fs-tel-hidden');
   const ui = byId('fs-ui'); if (ui) ui.hidden = true;
@@ -8825,7 +8877,7 @@ async function exitFsMobile() {
 async function toggleFsMobile() { if (isFsMobile()) { await exitFsMobile(); return; } await enterFsNative(); }
 /* 全屏内手势: 上下滑动退出, 左右滑动调节进度 */
 function fsOnPointerDown(e) {
-  if (!isFsMobile()) return;
+  if (!isFsMobile() || fsInline) return; // fs-inline 下平移/缩放由 fsPinch 接管, 不抢手势
   if (e.target.closest('.fs-bar, .fs-top, .telhud, .video-toolbar')) return; // 控件/信息条上不抢手势
   const sk = byId('fs-seek');
   fsTouch = { x: e.clientX, y: e.clientY, seekVal: Number(sk.value), seekW: sk.getBoundingClientRect().width || 1, axis: null };

@@ -1,5 +1,5 @@
 {
-  "version": "2026.11.29.022",
+  "version": "2026.11.29.023",
   "date": "2026-11-29",
   "files": [
     "storage_allocation.py",
@@ -15,6 +15,8 @@
     "source_url": "https://johnvansickle.com/ffmpeg/releases/ffmpeg-7.0.2-arm64-static.tar.xz"
   },
   "notes": [
+    "移动端全屏: iOS 改走内联标准播放器全屏 (enterFsInline), 避开 webkitEnterFullscreen 原生全屏的系统级拖动关闭手势, 解决放大后单指平移会退出全屏的问题; 仍采用 iOS 标准播放器控件, 捏合缩放/平移由 fsPinch 接管, 缩放上限提升到 8×; 切片段自动重挂控件与捏合, 退出/关闭播放器时还原。Android 保持原系统播放器全屏路径不变",
+    "—— 以下为 2026.11.29.022 更新 ——",
     "播放界面: 设置提亮后, 打开或切换事件时自动恢复到默认 1× 亮度 (新增 resetBrightOnEvent, 在 openPlayer 入口调用); 同事件内切换片段不会重置亮度",
     "—— 以下为 2026.11.29.021 更新 ——",
     "移动端系统播放器全屏: 解决捏合放大后无法平移的问题——在 <video> 系统播放器原生全屏上接管捏合缩放与单指平移 (CSS transform, 以捏合中点为缩放中心, 平移钳制不露黑边), 双击重置缩放; 仍采用系统播放器 (webkitEnterFullscreen/requestFullscreen)",
