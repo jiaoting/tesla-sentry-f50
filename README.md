@@ -1,284 +1,426 @@
-# 特斯拉云哨兵·中兴F50优化专版
+# 特斯拉云哨兵 · 中兴 F50 专版
 
-**中文** | [English](README.en.md)
-
-**虚拟哨兵 U 盘 · 多路同步回放 · SEI 行车遥测 · 水印导出 —— 专为中兴 F50 / F50 存储版优化。**
+**把中兴 F50 变成特斯拉车机的虚拟 U 盘、录像归档器和多路回放服务器。**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB.svg)](https://www.python.org/)
-[![零第三方依赖](https://img.shields.io/badge/deps-%E9%9B%B6%E7%AC%AC%E4%B8%89%E6%96%B9%E5%BA%93-brightgreen.svg)](#功能列表)
+[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB.svg)](https://www.python.org/)
+[![Platform: ZTE F50](https://img.shields.io/badge/Platform-ZTE%20F50-blue.svg)](#支持设备与兼容性)
 
-把**中兴 F50 或 F50 存储版**顶替原车 U 盘插进手套箱：车机照常录制，手机连 F50 WiFi 打开网页即可回看 4 / 6 路同步画面，逐帧读取视频码流里的 SEI 行车遥测（挡位 / 车速 / 油门 / 刹车 / 方向盘 / 转向灯 / AP / 坐标），并导出带行车信息水印的视频。
+车机把哨兵、手动保存和行车录像写入 F50 暴露的 exFAT 虚拟 U 盘；F50 在不挂载镜像、不中断录制的情况下，只读解析并归档新片段。手机或电脑连接 F50 后，即可在浏览器中筛选事件、同步回放 4/6 路画面、读取 SEI 行车数据、导出视频并接收事件推送。
 
-本项目**仅支持中兴 F50 / F50 存储版**，不提供其他随身 WiFi、开发板、NAS、x86 或通用 Linux 部署模式。
+本项目**只面向中兴 F50 / F50 存储版**，不是通用 NAS 或桌面视频播放器。
+
+- [架构与实现原理](docs/ARCHITECTURE.md)
+- [故障排查](docs/TROUBLESHOOTING.md)
+- [版本更新记录](docs/RELEASE-NOTES.md)
 
 ---
 
 ## 界面预览
 
-> 截图使用模拟事件数据，界面与真机一致。
+> 截图使用演示事件数据；实际路数、遥测字段和按钮状态以录像内容与设备能力为准。
+
+### 网页端事件列表
 
 ![网页端事件列表](docs/screenshot-web.png)
 
+### 六路同步回放
+
 ![六路同步回放](docs/screenshot-player.png)
 
-<p align="center"><img src="docs/screenshot-mobile.png" width="330" alt="移动端播放"></p>
+### 移动端播放器
+
+<p align="center"><img src="docs/screenshot-mobile.png" width="330" alt="移动端播放器"></p>
 
 ---
 
 ## 功能列表
 
-| 功能 | 说明 |
+| 功能 | 当前实现 |
 |---|---|
-| 虚拟 U 盘 | 稀疏 exFAT 镜像经 USB Gadget `mass_storage` 导出，网页设容量后即插即用 |
-| 实时同步 | `tesla-live-sync` 每 15 秒**只读解析**镜像，不挂载、不断 USB，车机边写边看 |
-| 多路回放 | 单路点开即播；全览 4 路 2×2 / 6 路 3×2，250 ms 同步校正，切换保留进度 |
-| 行车遥测 | 直读码流 SEI：挡位 / 车速 / 油门 / 刹车 / 方向盘 / 转向灯 / AP / 坐标 / 加速度 |
-| 清晰度 | 原画 / 720p / 480p / 360p，服务端转码缓存，首帧先发已有档、不等转码 |
-| 预转码 | 最新事件后台预转 480p，仅无人看视频时跑；实时滚动记录不预转 |
-| 筛选定位 | 触发原因 + 日期筛选，`?ev=` `?date=` `?cat=` `?cam=` 深链直达 |
-| 实时滚动 | 连续播放器覆盖整个滚动时长，侧栏按分钟定位，多档画质 |
-| 视频导出 | 单路 / zip / 多路合成，可选清晰度，设备端直出带水印 H.264 mp4 |
-| 文件管理 | U 盘与归档合并一页，上传 / 下载 / 移动 / 复制 / 重命名 / 删除，支持多选 |
-| 驾驶记录 | `DriveClips` 保留原画，按行程成段展示，额度满自动清理较旧行程 |
-| 推送通知 | 飞书 / 微信 / Bark，触发截图或短视频，标题正文模板 + 实时样式预览 |
-| 存储分配 | 统一设置 U 盘 / 归档 / 驾驶记录 / 安全预留，容量条按真实占用显示 |
-| 录像保护 | 锁定后同步、清理、文件管理均不触碰；已删除事件不被重新抄回 |
-| 在线升级 | 多源并发竞速 + GitHub API 兜底，原子替换，起不来自动回滚 |
-| 登录保护 | 首次安装空密码并引导设置，HMAC cookie 保留 30 天，10 分钟错 8 次返回 429 |
-| 个性化 | 品牌图标 / 名称、深浅主题、默认 / 像素 2 套界面风格、10 种语言 |
-
-> 版本迭代记录见 [docs/RELEASE-NOTES.md](docs/RELEASE-NOTES.md)。
+| 虚拟 TeslaCam U 盘 | 稀疏 exFAT 镜像通过 USB Gadget `mass_storage` 导出给车机，网页可创建、调整、格式化和恢复导出 |
+| 在线只读同步 | 直接解析 exFAT 引导扇区、分区偏移、FAT 和目录项，不挂载镜像；识别完整片段后复制到归档区 |
+| 多路同步回放 | 单路、4 路 2×2、6 路 3×2和全览切换；共享时间轴、片段切换和播放进度 |
+| 驾驶与实时滚动 | 分别浏览 SentryClips、SavedClips、RecentClips、DriveClips；支持按日期、原因筛选和深链定位 |
+| 行车遥测 | 从 MP4/H.264 SEI 中解析挡位、车速、油门、刹车、方向盘、转向灯、辅助驾驶、坐标和三轴加速度 |
+| 多档清晰度 | 原画、720p、480p、360p；按需转码、缓存复用、实时显示转码/缓冲进度 |
+| 后台预转码 | 默认对最新哨兵和手动保存事件各预转 2 个，范围为触发点前后各 1 分钟；有人播放时让出转码资源 |
+| 播放器手势 | 进度拖动、快进快退、倍速、亮度、截屏；桌面缩放定位，移动端全屏捏合缩放与放大后平移 |
+| 导出与分享 | 原片下载、ZIP、多画面合成、行车信息水印、系统分享；苹果设备使用设备端标准 H.264 MP4 导出 |
+| 文件管理 | 归档与车机 U 盘浏览、上传、下载、复制、移动、重命名和删除；关键操作有路径约束 |
+| 存储分配 | 统一设置虚拟 U 盘、归档、驾驶记录、转码缓存和空闲保护；真实统计稀疏文件及硬链接占用 |
+| 录像保护 | 支持事件锁定、删除墓碑、防回灌和重复片段硬链接去重 |
+| 事件推送 | 飞书私聊/群机器人、微信文字提醒（爱语飞飞/Server酱）、Bark；支持测试、延迟和失败重试 |
+| 在线升级 | 按 `version.json` 检查和更新，多下载源竞速、文件自检、原子替换、重启探活与回滚 |
+| 登录保护 | 首次设置密码，HMAC 登录 Cookie、HTTP Basic 兼容、失败限速；页面、媒体和 API 统一鉴权 |
+| 界面个性化 | 深浅主题、默认/像素风格、品牌名称与图标、多语言、外网默认画质和地址格式 |
 
 ---
 
-## 支持设备
+## 支持设备与兼容性
 
-**支持中兴 F50 / F50 存储版，不支持其他设备。** F50 存储版已实测：紫光展锐 T760 / aarch64 / 1.4 GB RAM / eMMC 256 GB，OpenWrt 25.12.5、内核 7.2.9、`25100000.dwc3`；车机兼容 2022 Model Y（4 路）及新款 6 路录像。
+### 服务端
 
-运行要求：F50 OpenWrt + procd、USB Gadget / configfs、内核 exFAT、loop / losetup、root、Python 3.11+；镜像与归档建议放在 TF 卡；ffmpeg / ffprobe 用于缩略图、转码与水印导出。
+仅支持以下部署形态：
 
-装之前先自检（只读、不改系统）：
+| 项目 | 要求 / 已验证环境 |
+|---|---|
+| 设备 | 中兴 F50 / F50 存储版 |
+| 已验证硬件 | F50 存储版，紫光展锐 T760，aarch64，8 核，约 1.4 GB RAM |
+| 已验证系统 | OpenWrt 25.12.5，procd，内核 7.2.9 |
+| USB | 内核 USB Device/Gadget、configfs、`mass_storage`，已验证控制器 `25100000.dwc3` |
+| 文件系统 | 数据卡使用 ext4；车机镜像使用 exFAT；需要 loop/losetup、mount 等工具 |
+| Python | 3.11+；也可使用仓库为 aarch64 F50 准备的离线 runtime |
+| 权限与服务 | root、procd、cron |
+| FFmpeg | `ffmpeg` / `ffprobe` 用于缩略图、转码、合成和水印；安装器可补齐并校验 |
+| 数据盘 | 建议 TF 卡，默认挂载 `/mnt/sdcard`，数据根目录 `/mnt/sdcard/tesla-sentry` |
+
+不支持把 Windows、macOS、x86 NAS、普通手机或其他随身 WiFi 作为服务端。它们可以作为浏览器客户端。
+
+### 车机与录像
+
+- 已使用 2022 Model Y 4 路录像开发验证，代码同时适配 6 路录像。
+- 不同车型和固件的编码、目录结构可能变化；首次部署应先用少量事件验证录制、同步和回放。
+- H.264 可由主流现代浏览器直接播放；HEVC/H.265 是否可播放取决于浏览器和操作系统解码能力。
+- SEI 遥测以录像实际包含的数据为准。停车哨兵片段常没有完整行车遥测，此时只显示可用字段。
+
+### 浏览器与移动端
+
+- 推荐当前版本的 Chrome、Edge、Safari；桌面和移动端均可访问。
+- 多路播放、下载和转码会同时占用设备 CPU、内存与网络，实际流畅度取决于画质、路数和网络。
+- Android 单路全屏沿用系统播放器；iOS 使用页面内全屏容器和自定义播放控件，不调用系统全屏 API，避免原生手势与画面平移冲突。双指捏合支持 1–8×，放大后可单指平移。
+- 浏览器本机多画面合成依赖 Canvas/MediaRecorder；不支持时仍可下载原片或使用设备端导出路径。
+
+安装前可执行只读预检：
 
 ```sh
 sudo ./install.sh check
 ```
 
-详细要求见 [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)。
-
 ---
 
 ## 安装部署
 
-### 全新安装
+以下命令均在 **F50 的 SSH 终端**中执行，并假设仓库目录为当前目录。安装、服务和存储操作需要 root；已经以 root 登录时可省略示例中的 `sudo`。
 
-在设备 SSH 中执行：
+### 1. 获取代码并预检
 
 ```sh
 git clone https://github.com/jiaoting/tesla-sentry-f50.git
 cd tesla-sentry-f50
-
-sudo ./install.sh check                                        # 仅预检（只读，不改系统）
-sudo ./install.sh install --port 8080 --data-mount /mnt/sdcard # 预检 + 安装 + 启动服务
-sudo ./install.sh apply   --port 8080 --data-mount /mnt/sdcard # 预检 + 安装，不自动启动
-sudo ./install.sh install --init-card                          # 数据卡未初始化时自动格式化为 ext4（会清空该卡）
-sudo ./install.sh install --install-deps                       # 补齐 / 修复 ffmpeg、ffprobe 并写回配置
-sudo ./install.sh rollback                                     # 网页打不开时回滚到上次升级前
-sudo ./install.sh --help                                       # 查看全部参数
+sudo ./install.sh check
 ```
 
-| 命令 / 参数 | 作用 |
-|---|---|
-| `./install.sh check` | 只读自检：内核 gadget / exFAT / loop / Python / FFmpeg / 权限，不改系统 |
-| `./install.sh install` | 预检 + 安装到 `/opt/tesla-sentry/`、写 `/etc/tesla-sentry.conf`、注册 procd 与定时任务、启动 |
-| `./install.sh apply` | 与 `install` 相同的安装动作，但不启动服务 |
-| `./install.sh rollback` | 回滚到最近一次升级前的程序与配置（网页打不开时的救命命令） |
-| `--port 8080` | 网页端口，默认 8080 |
-| `--data-mount /mnt/sdcard` | 镜像 + 归档所在数据盘挂载点，建议 TF 卡 |
-| `--init-card` | 数据卡未初始化时允许格式化为 ext4（会清空该卡数据） |
-| `--start` | 仅与 `apply` 搭配：安装完成后立即启动 |
-| `--install-deps` | 安装缺失的 ffmpeg / ffprobe 并写回配置；已装设备修复也用这条 |
-| `--ffmpeg` / `--ffprobe` | 显式指定 ffmpeg / ffprobe 路径 |
-| `--size-gb` / `--archive-gb` / `--drive-gb` | 兼容旧命令保留；全新安装不预建镜像，容量统一在网页「存储分配」设置 |
-| `sudo ./uninstall.sh` | 停服务、删程序与缓存，保留镜像和归档录像 |
-| `sudo ./uninstall.sh --purge` | 连镜像和归档一起删（不可恢复） |
+`check` 只检查硬件、Python、USB Gadget、exFAT、存储和 FFmpeg 能力，不修改系统。
 
-安装流程：检查 F50 内核 gadget / exFAT / Python / FFmpeg → 装到 `/opt/tesla-sentry/`、写 `/etc/tesla-sentry.conf` → 注册 OpenWrt procd 服务与定时任务 → 写入空密码配置 → 启动，首次打开网页时设置新密码。
-
-### 升级
-
-已安装设备升级（保留配置与录像）：
+### 2. 安装
 
 ```sh
-cd /root/tesla-sentry-f50
-git pull
+# 预检 + 安装 + 启动服务；不带子命令时等同于 install
 sudo ./install.sh
+
+# 显式指定端口和数据盘挂载点
+sudo ./install.sh install --port 8080 --data-mount /mnt/sdcard
+
+# 只安装，不启动
+sudo ./install.sh apply --port 8080 --data-mount /mnt/sdcard
+
+# apply 安装完成后立即启动
+sudo ./install.sh apply --start
+
+# 明确允许初始化未准备的数据卡；格式化会清空该卡
+sudo ./install.sh install --init-card --data-mount /mnt/sdcard
+
+# 安装或修复 FFmpeg，并写回配置
+sudo ./install.sh install --install-deps
+
+# 显式指定工具路径
+sudo ./install.sh apply --install-deps \
+  --ffmpeg /usr/bin/ffmpeg --ffprobe /usr/bin/ffprobe
+
+# 升级后网页无法启动时，恢复最近一次升级前备份
+sudo ./install.sh rollback
+
+# 查看安装器全部参数
+python3 scripts/install.py --help
 ```
 
-也可在网页「设置 → 更新」里一键升级 / 回滚；配置与录像归档不在升级范围内。若升级后网页打不开，SSH 执行 `sudo ./install.sh rollback` 即可恢复上一版。
+**数据卡安全规则：**不带 `--init-card` 时，安装器不会主动格式化或挂载未准备的数据卡；未挂载时只安装程序和配置，之后可通过开机服务或网页「外置卡管理」继续处理。`--init-card` 可能清空整张数据卡，执行前必须确认设备与备份。
 
-### 首次使用
+安装器主要落点：
 
-1. 全新安装**不预建镜像**。打开 `http://<F50-IP>:8080`，按提示设置新密码，再按引导进入「设置 → 存储分配」，设置车机 U 盘容量、归档区上限与安全预留，点「调整 U 盘容量」创建镜像。
-2. 插进手套箱 USB 口，车机识别并开始录制。首次插入若提示「格式化 USB 设备」，点确认即可；网页会自动识别新的分区 / 卷偏移。
-3. 手机连设备热点（或 USB 网卡直连 / Tailscale / frp）打开 `http://<设备IP>:8080`，账号 `admin`，首次默认密码为空；设置后使用新密码登录。
+- 程序：`/opt/tesla-sentry/`
+- 主配置：`/etc/tesla-sentry.conf`
+- 登录凭据：`/opt/tesla-sentry/auth.conf`
+- 网页服务：`/etc/init.d/tesla-viewer`
+- 同步服务：`/etc/init.d/tesla-live`
+- 开机存储与应用协调：`/etc/init.d/tsf-mount`
 
-TF 卡无需提前挂载：`install` 会检测未挂载 / 未初始化的卡，交互询问后直接格式化为 ext4 并挂载（会清空该卡）；非交互环境加 `--init-card`。
+### 3. 安装参数总表
+
+| 参数 | 作用 |
+|---|---|
+| `check` / `--check` | 只读预检 |
+| `apply` / `--apply` | 安装或更新文件，不默认启动 |
+| `install` | 安装并启动；也是 `install.sh` 默认动作 |
+| `rollback` / `--rollback` | 回滚程序与配置备份 |
+| `--start` | 与 `apply` 搭配，安装后启动 |
+| `--init-card` | 显式允许格式化并挂载未初始化的数据卡 |
+| `--data-mount PATH` | 数据卡挂载点，默认 `/mnt/sdcard` |
+| `--port N` | 网页端口，默认 `8080` |
+| `--install-deps` | 安装/修复 FFmpeg 依赖并写回配置 |
+| `--ffmpeg PATH` | 指定 ffmpeg，可单独使用或配合 `--install-deps` |
+| `--ffprobe PATH` | 指定 ffprobe |
+| `--size-gb N` | 旧命令兼容参数；新安装不据此预建镜像，请在网页设置 U 盘容量 |
+| `--archive-gb N` | 旧命令兼容参数；归档容量请在网页设置 |
+| `--drive-gb N` | 旧命令兼容参数；驾驶记录容量请在网页设置 |
+
+### 4. 首次使用
+
+1. 浏览器打开 `http://<F50-IP>:8080`，账号默认为 `admin`；首次安装为空密码并进入设置流程，请立即设置新密码。
+2. 进入「设置 → 存储分配」，设置虚拟 U 盘容量、归档/驾驶记录配额、缓存和空闲保护，然后创建或调整镜像。
+3. 将 F50 接入车机 USB 数据口，确认车机识别 TeslaCam。若车机要求格式化，确认已备份后允许其完成；同步器会自动识别整盘、MBR 或 GPT 分区偏移。
+4. 等待新片段同步后，在网页查看事件。实时同步的状态与错误会显示在页面和同步日志中。
+
+### 5. 升级、服务与维护命令
+
+```sh
+# 源码升级：进入实际克隆目录后执行
+git pull
+sudo ./install.sh install
+
+# 服务状态与启停
+/etc/init.d/tsf-mount status
+/etc/init.d/tesla-viewer status
+/etc/init.d/tesla-viewer restart
+/etc/init.d/tesla-live status
+/etc/init.d/tesla-live restart
+/etc/init.d/tesla-gadget status
+/etc/init.d/tesla-gadget restart
+
+# 同步诊断；路径以实际 TSF_DIR 为准
+python3 /opt/tesla-sentry/tesla-live-sync.py --dump
+python3 /opt/tesla-sentry/tesla-live-sync.py --once
+python3 /opt/tesla-sentry/tesla-live-sync.py --interval 15
+
+# USB 虚拟 U 盘状态与操作
+sh /opt/tesla-sentry/tesla-gadget.sh status
+sh /opt/tesla-sentry/tesla-gadget.sh on
+sh /opt/tesla-sentry/tesla-gadget.sh off
+sh /opt/tesla-sentry/tesla-gadget.sh restore
+
+# 安全地在镜像上执行写操作；结束会恢复导出
+sh /opt/tesla-sentry/tesla-img.sh exec '<shell 命令>'
+sh /opt/tesla-sentry/tesla-img.sh detach
+sh /opt/tesla-sentry/tesla-img.sh attach
+
+# 与 cron 共用的维护入口
+sh /opt/tesla-sentry/tsf-maintenance.sh usb
+sh /opt/tesla-sentry/tsf-maintenance.sh audio
+```
+
+`off`、`detach` 和 `exec` 会影响车机对 U 盘的访问。不要在正在录像且不了解影响时手动执行；`exec` 中的命令由调用者负责，执行前先备份。
+
+### 6. 卸载
+
+```sh
+# 删除程序、配置和缓存，保留镜像与归档录像
+sudo ./uninstall.sh
+
+# 同时删除镜像与归档录像，不可恢复
+sudo ./uninstall.sh --purge
+```
 
 ---
 
 ## 针对 F50 的专门优化
 
-针对 F50 的 1.4 GB 内存、无风扇与 5G 上行做了系统性优化，**所有优化都在设备端后台常驻执行，网页关着、电脑关机也照常跑**。
+### 存储与 USB
 
-### 磁盘管理与占用优化
+- **镜像与归档分离**：车机只写 exFAT 镜像，网页与清理任务只管理 ext4 归档区，避免双端挂载同一文件系统。
+- **稀疏镜像**：名义容量不等于立即占用，按真实分配块统计磁盘消耗。
+- **分区偏移自动识别**：兼容整盘 exFAT、MBR 和 GPT，适应车机重新格式化后的布局。
+- **跨进程互斥**：网页挂载、容量调整、音频写入、USB 自愈和只读同步共用锁及状态检查，避免并发操作 loop/LUN。
+- **弹出后自愈**：主机发送 SCSI eject 后，定时任务可重新绑定空 LUN。
+- **卡异常仍可进网页**：查看器优先绑定端口并启动；数据卡未就绪时保留格式化、挂载、日志和更新入口。
 
-- **稀疏 exFAT 镜像**：车机 U 盘镜像按实际写入量计占用，不预占满分配容量；首页容量条按卷内真实写入统计。
-- **真实占用统计**：归档 / 镜像 / 缓存均以文件系统分配块（`st_blocks`）累加，硬链接、空洞文件不重复或夸大计算。
-- **跨分类硬链接去重**：`dedupe_archive_clips` 把多分类间内容相同的片段合并为指向原片的硬链接，同一 inode 只占一份数据块。
-- **孤儿缓存清理**：`prune_orphan_transcodes` 每小时校验，源视频已删的转码缓存一并清除；`res_cleanup` 超上限时按 mtime 从最旧淘汰。
-- **墓碑防回灌**：已清理事件写 `.pruned` 墓碑，同步端读到即跳过，避免「删除 → 重抄」死循环。
-- **幽灵占用回收（可选）**：`reclaim_ghost_allocations` 回收 exFAT 位图里已删未释放的占用（设 `TSF_RECLAIM_MIN_MB` 为正值启用，默认关闭，仅空闲时动手）。
-- **安全预留兜底**：归档 / 驾驶记录按容量、事件数、保留天数先到先清；卡空闲跌破 10 GB 从最旧删起，回到 10 GB 以上才停；跌破暂停线（默认 4 GB）暂停新增同步并强制腾空间，不会把卡写满导致车机异常。
-- **操作联动**：外置卡卸载 / 格式化、U 盘调整容量 / 格式化前自动停同步、解绑 `mass_storage`、释放 loop，完成后恢复导出并补齐目录，不再「设备忙」「卡卸不掉」。
-- **UUID 写回与目录自愈**：格式化为 ext4 时写回新 UUID，开机按 UUID 挂载；归档及各分类目录缺失自动建立。
+### 同步与存储回收
+
+- **完整片段判定**：结合 DataLength、ValidDataLength、mtime 和连续扫描状态，尽量避免复制仍在写入的 MP4。
+- **差异化调度**：RecentClips 默认每 5 秒检查，临近片尾提高频率；哨兵和手动保存默认每 15 秒检查。
+- **防回灌**：删除事件写入 `.pruned`，同步器跳过这些目录，避免旧片段反复复制。
+- **硬链接去重**：不同分类的相同片段共享 inode，容量统计只计算一次。
+- **孤儿缓存清理**：源片段删除后清理对应转码产物；缓存超过上限时淘汰最旧文件。
+- **空闲保护**：默认低于 4096 MiB 暂停新增同步，清理目标默认为 10240 MiB；网页保存的保护线优先。
 
 ### 播放与转码
 
-- **秒开不等转码**：目标清晰度没转好时先发首帧 / 已有压缩档，转码交后台线程；优先用 `faststart` 产物，首帧从 3–6 秒降到约 0.3 秒。
-- **分片转码 + 缓存复用**：预览按 1 秒分片生成，切段 / 回看命中缓存；缓存版本号内嵌文件名，升级参数自动失效旧缓存。
-- **起播缓冲 10 秒 + 预读 20–25 秒**：边播边缓存，弱网停顿少；长按画面 / 空格 3× 快进用独立倍率覆盖，不被播放循环重置。
-- **画质档位**：720p / 480p / 360p 用 1500 / 900 / 520 kbps，放宽峰值与缓冲区，动态画面方块明显减少。
-- **温控预转**：预转码仅 `MEDIA_ACTIVE` 归零时跑；实时滚动 / 准实时预览不预转，避免无风扇设备持续满载、核心温度长期偏高。
-- **缩略图限流**：列表缩略图与推送封面共用缓存，服务端限制并发 ffmpeg，避免一次打开几十个事件拖死设备。
+- **分片预览**：按 1 秒片段转码，批量摊薄 FFmpeg 启动开销；起播不等待整段完成。
+- **缓存键自失效**：源文件路径、大小、mtime、清晰度和编码参数版本共同决定缓存，源变化后不复用旧结果。
+- **单任务串行闸门**：点播、预热和导出共享转码互斥，避免多个重型 FFmpeg 任务叠加。
+- **用户播放优先**：后台预热检测到观看或点播请求时让位；拖动到未转码位置会提升对应任务优先级。
+- **动态线程与温控**：播放分片默认 6 线程、整段默认 4 线程；温度升高时降到 3/2/1 线程，78°C 起暂停或极低负载运行，降温后分级恢复。
+- **请求限流**：媒体流和缩略图分别限制并发；HTTP 服务限制工作线程，避免慢连接耗尽 1.4 GB 内存。
+- **前端断连检测**：客户端中断后停止继续写入，避免无效响应长期占用转码槽位。
 
-### 行车信息
+### 播放器、导出与推送
 
-- **直读码流 SEI**：挡位 / 车速 / 油门 / 刹车 / 方向盘角度 / 转向灯 / AP 状态 / 坐标 / 三轴加速度，随进度逐帧跳动，不依赖车机网络上传。
-- **行驶信息条**：桌面端与「全览」同排靠右；窄屏自动移到下方分两行，顺序为速度 / 挡位 / 转向灯 / 方向盘+AP / 刹车 / 油门 / 加速度 / 地址 / 详情折叠。
-- **`event.json` 元数据**：提供时间 / 城市 / 街道 / 触发原因 / 触发画面，供列表、推送与导出使用。
-
-### 网络访问与升级
-
-- **OTA 多源竞速**：内置多源并发 + GitHub API 实时兜底，主程序与依赖模块一起下载、自检、原子替换、重启探活，起不来自动回滚。
-- **自动升级**：检测到新版且**无人看视频**时自动安装；未勾选自动更新时仅提示。
-- **访问方式**：手机连设备热点、USB 网卡直连，或自行加 Tailscale / frp / 反向代理。
-- **服务与数据解耦**：procd 自动拉起、开机自检、LUN 被弹出后定时重挂、断电自愈；数据卡异常也能进网页排查 / 格式化。
-
-### 推送
-
-- **多渠道**：飞书（自建应用私聊 / 群机器人 webhook）、微信（爱语飞飞 / Server酱）、Bark（iOS 通知，分组 / 铃声 / 图标 / 触发截图）。
-- **内容模板**：标题 / 正文支持 `{类型}{时间}{位置}{原因}{分类}{摄像头}` 变量，设置页内实时预览样式。
-- **可靠性**：触发截图或前 5 秒短视频，可烧行车信息水印；去重、延迟 20 秒、失败重试 3 次。
-- **TLS 隔离**：飞书网关锁 TLS 1.2 兼容与重试，Bark / 微信走默认 TLS，互不影响。
-
-### 地址反推
-
-- 坐标经高德逆地理解析为省 / 市 / 区 / 街道 / 门牌，同一位置缓存；服务端每分钟最多 6 次、最快 10 秒一次，避免超配额。
-- 「地址显示格式」可用 `{省}{市}{区}{街道}{门牌}{详细地址}{坐标}` 自行拼接，列表、驾驶记录起终点与推送位置统一生效，留空为默认。
-- 旧缓存缺字段时自动从完整地址反推写回，升级后已有录像也按新格式显示。
-
-### 水印导出
-
-- 导出可选单路 / zip / 多路合成（2×2，3 路时第三路铺满下排），清晰度原画 / 720p / 480p / 360p。
-- 多画面按原片 4:3 取格子不留黑边；带水印一律由设备端 ffmpeg 直出 H.264 mp4（+faststart，微信 / 相册可直接发）。
-- 水印与网页播放器同款：左侧时间 / 地点，右侧车速 / 转向灯 / 挡位 / 刹车 / 油门，外加 AP 方向盘图标（辅助驾驶启动蓝色、未启动灰色）。
-- 片段无行车遥测（停车哨兵）时水印退化为只显示时间 + 地点，不会悄悄不出水印。
-- 缺中文字体时导出明确拦下并提示，可一键从 `google/fonts` 下载 NotoSansSC（约 17 MB）或本地上传 ttf / otf。
+- 多路视频共享时间轴并动态纠偏；片段切换复用预加载结果，减少黑屏和布局跳动。
+- 桌面端提供以点击点为中心的分级缩放、右键拖动平移、缩略图定位；移动端支持全屏捏合缩放、平移和双击重置。
+- 多画面本机合成减少 F50 同时解码多路原片的负载；带水印或苹果设备导出使用受控的设备端流水线。
+- 飞书、微信和 Bark 配置按渠道隔离；事件去重、延迟、重试和 TLS 兼容处理避免重复通知。
 
 ---
 
-## 配置与常用设置
+## 配置和常用设置
 
-主配置 `/etc/tesla-sentry.conf`（改完重启服务生效）：
+### 配置优先级与文件
 
-| 变量 | 默认 | 作用 |
-|---|---|---|
-| `TSF_IMG` / `TSF_ARCHIVE` | `/mnt/sdcard/tesla-sentry/img/teslacam.img` / `/mnt/sdcard/tesla-sentry/archive` | 虚拟 U 盘镜像 / 归档区 |
-| `TSF_PORT` | `8080` | 网页端口 |
-| `TSF_LIVE_INTERVAL` | `15` | 在线只读同步轮询秒数 |
-| `TSF_RECENT_ROLL_MIN` | `60` | RecentClips 滚动窗口（分钟），0 = 不滚动 |
-| `TSF_BOX_KEEP_DAYS` | `14` | 盒子侧哨兵 / 手动保存归档保留天数，0 = 不限 |
-| `TSF_FREE_MIN_MB` / `TSF_FREE_TARGET_MB` | `4096` / `10240` | 空间兜底暂停线与清理目标 |
-| `TSF_PREWARM_SENTRY` / `TSF_PREWARM_SAVED` | `3` / `3` | 哨兵 / 手动保存各预转码最新事件数，0 = 关闭 |
-| `TSF_RECLAIM_MIN_MB` | `0` | exFAT 幽灵占用回收阈值，0 = 关闭 |
+运行时路径优先级为：**显式环境变量 > `/etc/tesla-sentry.conf` > 代码默认值**。网页保存的播放、保留、存储和推送设置写入对应 JSON 文件后，通常优先于静态回退值。
 
-OTA、推送、认证参数不写入此 conf，走环境变量或网页配置。完整变量表见 [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)。
+| 文件 | 用途 |
+|---|---|
+| `/etc/tesla-sentry.conf` | 路径、端口、USB、FFmpeg 和高级运行参数 |
+| `/opt/tesla-sentry/auth.conf` | 登录用户名、密码、Cookie 密钥与有效期 |
+| `/opt/tesla-sentry/settings.json` | 网页播放、外观、地址、自动更新等设置 |
+| `/opt/tesla-sentry/storage.json` | 网页存储分配 |
+| `/opt/tesla-sentry/ota-target.json` | 当前 OTA 分支目标 |
+| `<TSF_VIDEO_ROOT>/live-state.json` | 同步扫描与待确认状态 |
+| `<TSF_ARCHIVE>/.pruned` | 已删除事件墓碑 |
 
-网页 **⚙ 设置** 子页签：存储分配、播放设置、文件管理、锁车语音、涂装、推送、账号、语言、外观、更新、关于。常用项：
+### 常用配置项
 
-- **存储分配**：设置 U 盘 / 归档 / 驾驶记录容量与安全预留，调整 / 格式化 U 盘，外置卡挂载卸载。
-- **外观**：界面风格（默认 / 像素）、品牌图标与名称（≤24 字、≤3 MB），登录页同步。
-- **推送**：先选渠道再填配置，配好点「发送测试」；截图依赖「查看链接前缀」的公网地址。
-- **账号**：改密码 / 退出；凭据存 `/opt/tesla-sentry/auth.conf`（权限 600），删除该文件并重启即关闭认证（仅建议纯内网）。
-- **更新**：比对仓库 `version.json`，一键升级 / 回滚，可选自动更新与自定义源。
+| 配置项 | 默认值 / 说明 |
+|---|---|
+| `TSF_DIR` | 程序目录，默认 `/opt/tesla-sentry` |
+| `TSF_VIDEO_ROOT` | 数据根目录，默认 `/mnt/sdcard/tesla-sentry` |
+| `TSF_IMG` | 默认 `$TSF_VIDEO_ROOT/img/teslacam.img` |
+| `TSF_ARCHIVE` | 默认 `$TSF_VIDEO_ROOT/archive` |
+| `TSF_TRANSCODE_DIR` | 默认 `$TSF_ARCHIVE/transcode_cache` |
+| `TSF_LOG_DIR` / `TSF_LIVE_LOG` | 安装器默认写入 `$TSF_VIDEO_ROOT/logs/` 下的 USB/音频/在线同步日志 |
+| `TSF_PORT` | 网页端口，默认 `8080` |
+| `TSF_CARD_UUID` / `TSF_CARD_DEVICE` | 数据卡 UUID / 设备路径，用于开机挂载 |
+| `TSF_CARD_MNT` | 数据卡挂载点，默认 `/mnt/sdcard` |
+| `TSF_LIVE_SYNC` | `0` 关闭在线同步，默认 `1` |
+| `TSF_LIVE_INTERVAL` | 哨兵/手动保存扫描间隔，默认 `15` 秒 |
+| `TSF_RECENT_ROLL_MIN` | RecentClips 滚动窗口，默认 `60` 分钟 |
+| `TSF_RECENT_MAX_GB` | RecentClips 容量上限，默认 `12` G，0 为不限 |
+| `TSF_ARCHIVE_TOTAL_GB` | 代码回退值 `30` G，安装器初始配置为 `34` G，0 为不限；网页设置可覆盖 |
+| `TSF_DRIVE_MAX_GB` | 驾驶记录代码回退值 `12` G，0 为不限；网页设置可覆盖 |
+| `TSF_CACHE_MAX_GB` | 转码缓存默认 `5` G，网页允许 1–64 G |
+| `TSF_SENTRY_MAX_GB` / `TSF_SAVED_MAX_GB` | 哨兵/手动保存分类上限，默认 0，不限 |
+| `TSF_FREE_MIN_MB` | 空闲保护线，默认 `4096` MiB |
+| `TSF_FREE_TARGET_MB` | 清理目标空闲，默认 `10240` MiB |
+| `TSF_PREWARM_SENTRY` / `TSF_PREWARM_SAVED` | 预转码最新事件数，默认各 `2`，0 关闭 |
+| `TSF_FFMPEG` / `TSF_FFPROBE` | 工具路径；留空自动查找，安装器会校验可执行性 |
+| `TSF_PART_THREADS` / `TSF_TR_THREADS` | 播放分片/整段转码线程上限，默认 `6` / `4` |
+| `TSF_MEDIA_CONN` | 媒体流并发上限，默认 `16` |
+| `TSF_IDLE` | 允许写入 Boombox 音频前的镜像空闲秒数，默认 `600` |
+| `TSF_USB_LOCK` | USB 跨进程互斥锁，默认 `/tmp/tsf-usb.lock` |
+| `TSF_OTA_BRANCH` | OTA 分支，默认 `F50` |
+| `TSF_OTA_SOURCES` | 逗号分隔的自定义 OTA 根地址列表；设置后替代内置源 |
 
-改完配置重启服务：
+不建议为追求速度长期把线程数拉满。修改配置后重启对应服务：
 
 ```sh
 /etc/init.d/tesla-viewer restart
 /etc/init.d/tesla-live restart
-/etc/init.d/tesla-gadget restart
+# 修改 USB 或开机挂载相关配置时，必要时重启整机确认冷启动
 ```
+
+### 网页常用设置
+
+- **存储分配**：虚拟 U 盘容量、归档与驾驶记录配额、缓存、安全预留、镜像格式化、外置卡挂载与测速。
+- **播放设置**：保留时间、分类容量/事件数、实时滚动窗口、预转码数量与手动转码控制。
+- **外观与语言**：主题、界面风格、品牌名称/图标、语言和外网默认画质。
+- **地址显示**：高德 Key 与地址格式；坐标不可用时保留原始信息。
+- **推送**：先选择飞书、微信或 Bark，再填写对应凭据并发送测试。截图和链接依赖可访问的「查看链接前缀」。
+- **账号**：修改用户名/密码、退出登录。环境变量控制的凭据不能通过网页覆盖。
+- **更新**：选择分支、检查版本、查看说明、升级/回滚和自动更新。
 
 ---
 
 ## 常见问题
 
-- **车机不认盘 / 提示格式化**：确认 `/sys/class/udc/` 有控制器、`grep exfat /proc/filesystems` 有输出，再跑 `/opt/tesla-sentry/tesla-gadget.sh status`；首次插入提示格式化点确认即可，网页自动识别新卷偏移。
-- **播放黑屏**：视频是 H.265 / HEVC，Windows 用 Edge / Chrome（需 HEVC 解码器）、iPhone Safari 原生支持，部分安卓浏览器不支持。
-- **网页没有事件**：看 `/opt/tesla-sentry/` 下 `tesla-live.log`、`tesla-sync.log`；确认顶部同步状态在线，再核对归档目录与镜像路径。
-- **缩略图不出现 / 缓冲很久**：缺少 ffmpeg / ffprobe。按 OpenWrt 版本安装（24.10 及更早 `opkg install ffmpeg`，25.12 起 `apk add ffmpeg`），再执行 `sudo ./install.sh install --install-deps` 写回配置；`TSF_FFMPEG` / `TSF_FFPROBE` 应指向 `/usr/bin/ffmpeg`、`/usr/bin/ffprobe`。
-- **存储分配填 0**：归档区总上限填 0 = 不设上限，仅磁盘空闲低于保护线时从最旧清起；驾驶记录上限仍须 ≥1。
-- **检查更新失败（连不上 GitHub）**：内置多源并发竞速，任一可用即通；报错会列出各源失败原因。可自行追加镜像源：
-  ```bash
-  echo 'TSF_OTA_SOURCES=https://ghfast.top/https://raw.githubusercontent.com/jiaoting/tesla-sentry-f50/F50,https://gcore.jsdelivr.net/gh/jiaoting/tesla-sentry-f50@F50' >> /etc/tesla-sentry.conf
-  /etc/init.d/tesla-viewer restart
-  ```
-  老版本连检查都失败时，手动覆盖一次主程序即可回到自动更新：
-  ```bash
-  wget -O /tmp/sv.py https://ghfast.top/https://raw.githubusercontent.com/jiaoting/tesla-sentry-f50/F50/sentry-viewer.py \
-    || wget -O /tmp/sv.py https://gcore.jsdelivr.net/gh/jiaoting/tesla-sentry-f50@F50/sentry-viewer.py
-  python3 -m py_compile /tmp/sv.py && cp /tmp/sv.py /opt/tesla-sentry/sentry-viewer.py \
-    && chmod 755 /opt/tesla-sentry/sentry-viewer.py && /etc/init.d/tesla-viewer restart
-  ```
-- **导出勾了水印却没有**：设备端烧水印需要中文字体。缺字体时导出会被拦下，可在导出面板一键安装 NotoSansSC 或上传 ttf / otf；手动补字体：
-  ```bash
-  mkdir -p /opt/tesla-sentry/fonts
-  wget -O /opt/tesla-sentry/fonts/NotoSansSC.ttf \
-    "https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/notosanssc/NotoSansSC%5Bwght%5D.ttf" \
-    || wget -O /opt/tesla-sentry/fonts/NotoSansSC.ttf \
-    "https://ghfast.top/https://raw.githubusercontent.com/google/fonts/main/ofl/notosanssc/NotoSansSC%5Bwght%5D.ttf"
-  /etc/init.d/tesla-viewer restart
-  ```
+### 全新安装后为什么没有录像目录或镜像？
 
-更多排障见 [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)；实现原理（exFAT 只读解析、双链路互斥、SEI 解码、U 盘管理状态机）见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+这是正常的首次状态。未准备数据卡时安装器不会擅自格式化；进入「存储分配」完成数据卡和镜像设置，再让车机开始录制。
+
+### 网页有录像，车机 U 盘里却没有？
+
+网页读取的是归档区，车机读取的是 `teslacam.img`，两者是不同副本。归档不会自动回写镜像；确需回写时使用 `tesla-img.sh exec`，不要直接同时挂载写入。
+
+### 车机提示无法读取 USB 或反复要求格式化？
+
+先检查 gadget 的 `lun.0/file` 是否仍指向镜像、UDC 是否为 `configured`，再检查数据线和镜像文件系统。已存有重要录像时不要直接格式化。详见[故障排查](docs/TROUBLESHOOTING.md#3-车机不识别-u-盘或提示格式化)。
+
+### 有事件但缩略图、低清晰度或导出失败？
+
+优先检查 FFmpeg 是否可执行、是否具备 H.264 编码器和必要滤镜，再执行 `sudo ./install.sh install --install-deps`。网页的转码诊断入口可现场测试目录、编码器、温度和抽帧。
+
+### 播放黑屏或只有声音？
+
+先切换到「原画」验证源文件；再用 `ffprobe` 检查编码。HEVC 播放依赖客户端解码器，不是单靠服务端转码配置就能解决。源片段尚未写完整时也可能暂时无法播放。
+
+### 遥测面板没有车速、油门等字段？
+
+许多停车哨兵片段本身不含 SEI，这是数据源缺失。行驶录像仍无数据时，再检查遥测缓存和解析错误。
+
+### 归档区或缓存上限填 0 表示什么？
+
+归档总上限、驾驶记录和分类的容量/数量限制中，0 通常表示不按该项清理；但仍受磁盘空闲保护。转码缓存不是 0 为无限，其网页范围为 1–64 G。具体以当前设置页提示为准。
+
+### 为什么刚切换事件后亮度恢复为 1×？
+
+亮度按事件恢复默认值，避免上一事件的提亮影响下一事件；同一事件内切换片段会保持当前亮度。
+
+### iOS 全屏为什么不是 `webkitEnterFullscreen` 原生全屏界面？
+
+iOS 原生全屏及元素全屏的系统手势会在放大后平移时退出。当前使用铺满视口的页面内全屏和自定义控件，视频仍由 iOS 原生渲染；支持双指缩放 1–8×、放大后单指平移。Android 系统播放器路径不变。
+
+### 收不到推送怎么办？
+
+先使用「发送测试」确认凭据与网络，再确认实时同步和新事件扫描正常。Bark 只处理启用后的新事件；微信只发文字；飞书视频/封面和 Bark 图片还需要可访问的地址。
+
+### OTA 检查或升级失败？
+
+确认设备能访问至少一个下载源，查看页面列出的逐源错误和日志。升级后服务异常时使用 `sudo ./install.sh rollback`；仍无法恢复时按故障排查文档收集日志。
 
 ---
 
 ## 安全提示
 
-- `install.sh` 全新安装默认使用空密码并引导首次设置，设置后开启全站登录保护；直接裸跑 `python3 sentry-viewer.py` 且无 `auth.conf` 时认证关闭，仅限可信内网。`auth.conf` 存在但没有 `pass=` / `sha256=` 配置时服务会**拒绝启动**，不会静默裸奔。
-- 登录页与 HTTP Basic 共用限速：同一 IP 10 分钟内错 8 次锁 5 分钟，Basic 绕不过去。
-- 上传限制 100 MB，普通 JSON 接口请求体限制 1 MB，单连接读写超时 30 秒、并发线程上限 48；路径约束在归档区 / 镜像挂载点内，不可逃逸到系统目录。
-- 认证与 Cookie 走 HTTP 明文，公网访问务必套 HTTPS 或 VPN；反向代理请传 `X-Forwarded-Proto: https`（或设 `TSF_COOKIE_SECURE=1`），登录 Cookie 会自动带 `Secure`。
+- 首次安装后请立即设置强密码。空密码只用于首次设置，不应用于长期运行。
+- `auth.conf` 不存在表示主动关闭认证；**不要在无认证状态下把服务暴露到公网**。文件存在但凭据损坏时，服务会拒绝启动而不是静默关闭认证。
+- 默认服务使用 HTTP。公网或不可信网络访问应使用 VPN、HTTPS 反向代理或其他加密通道；反向代理需正确传递 `X-Forwarded-Proto: https`，或设置 `TSF_COOKIE_SECURE=1`。
+- 登录、媒体流、下载和 API 使用同一认证入口。同一 IP 在 10 分钟内连续失败 8 次会触发 5 分钟限制，但不能替代网络安全防护。
+- 登录 Cookie 默认有效 30 天；修改密码会更换签名密钥并使其他设备的旧登录失效。
+- 通用上传上限为 100 MB，锁车音等接口有更严格限制；文件接口通过真实路径约束防止目录逃逸，但仍应只向可信用户开放。
+- App Secret、Bark Key、微信 Token、高德 Key 和公网访问地址均属于敏感配置。分享日志或截图前请脱敏。
+- `install.sh --init-card`、U 盘格式化、`uninstall.sh --purge`、`tesla-img.sh exec` 都可能造成不可逆数据变更，执行前必须备份。
 
 ---
 
 ## 免责声明
 
-本项目为个人爱好项目，与特斯拉公司无关。修改车机存储行为存在风险（数据丢失、录制中断等），请自行评估，建议先用小容量镜像验证。
+本项目是个人开源项目，与 Tesla, Inc.、中兴通讯及相关厂商无隶属、授权或背书关系。Tesla、Model 3、Model Y 等名称和商标归其各自权利人所有。
+
+虚拟块设备、USB Gadget、录像同步、格式化、存储清理和在线升级均可能因断电、固件差异、存储介质故障或误操作导致数据丢失、录制中断或设备不可用。作者不保证适配所有车辆、固件和 OpenWrt 版本，也不对直接、间接或附带损失承担责任。使用前请备份重要录像，先在非关键环境验证，并遵守当地隐私、录音录像和数据保护法规。
+
+软件按 [MIT License](LICENSE) 的「原样」条款提供，不附带明示或默示担保。
 
 ---
 
-## 上游感谢
+## 上游与第三方感谢
 
-- [baicyber/tesla-sentry-f50](https://github.com/baicyber/tesla-sentry-f50) —— 本项目的上游仓库，本项目在其基础上继续开发，感谢原作者的开源与持续贡献
-- [teslausb](https://github.com/marcone/teslausb) —— 树莓派伪装 U 盘归档的开山之作，本项目思路来源
-- [SentryBox](https://github.com/weitanism/sentrybox) —— 车机常驻设备的产品化实践
-- [tesla-sentry-viewer](https://github.com/denysvitali/tesla-sentry-viewer) —— 网页查看器形态参考
-
----
+- [baicyber/tesla-sentry-f50](https://github.com/baicyber/tesla-sentry-f50)：本项目直接上游，感谢原作者及贡献者。
+- [marcone/teslausb](https://github.com/marcone/teslausb)：树莓派模拟 Tesla U 盘与归档的开创性实践。
+- [weitanism/sentrybox](https://github.com/weitanism/sentrybox)：车机常驻录像设备的产品化思路参考。
+- [denysvitali/tesla-sentry-viewer](https://github.com/denysvitali/tesla-sentry-viewer)：网页录像查看器的形态参考。
+- [OpenWrt](https://openwrt.org/) 与 Linux USB Gadget/configfs：提供设备运行和 USB 外设模拟基础。
+- [Python](https://www.python.org/)：服务端与工具主要使用 Python 标准库实现。
+- [FFmpeg](https://ffmpeg.org/)：提供探测、抽帧、转码、滤镜和合成能力；静态构建下载来源包含 [John Van Sickle 的 FFmpeg 构建](https://johnvansickle.com/ffmpeg/)。
+- [Google Fonts / Noto Sans SC](https://github.com/google/fonts)：中文水印字体来源。
 
 ## License
 
