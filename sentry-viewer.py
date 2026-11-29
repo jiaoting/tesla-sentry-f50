@@ -541,7 +541,7 @@ SOCK_TIMEOUT = 30               # 单连接读写超时秒数, 防慢连接长�
 # 升级方式: 从 GitHub 仓库拉 version.json (清单) 比对版本号, 再下 sentry-viewer.py 覆盖本机文件并重启。
 # 国内直连 raw.githubusercontent 与 fastly/testingcf.jsdelivr 会被 RST 或 TLS 干扰 (实测 1 秒内断开),
 # 下面这几个是逐个实测能通的 (数字为实测耗时); 全部并发竞速, 任一可用即可, 抖动时互相补位。
-APP_VERSION = "2026.11.29.025"
+APP_VERSION = "2026.11.29.026"
 VIEWER_BUILD = APP_VERSION
 OTA_REPOS = ["jiaoting/tesla-sentry-f50"]   # 仅保留作者仓库, 分支仍可选择
 OTA_DEFAULT_REPO = OTA_REPOS[0]
@@ -3808,6 +3808,17 @@ body.settings-open { overflow:hidden; }
 .player.fs-mobile .vgrid { width:100%; height:100%; }
 .player.fs-mobile .vcell video { object-fit:contain; }
 .player.fs-inline .vcell video { object-fit:contain; }
+/* iOS 页面内全屏: 画面 + 所有控件默认塞进一屏, 不滚动; 隐藏次要面板给画面/控件腾空间 */
+.player.fs-inline .ptop { display:none !important; }
+.player.fs-inline .pscroll { display:flex; flex-direction:column; overflow:hidden; height:100%; gap:6px; padding:4px 8px max(6px,env(safe-area-inset-bottom)); }
+.player.fs-inline .pscroll > * { min-width:0; max-width:100%; }
+.player.fs-inline .video-toolbar { flex:0 0 auto; }
+.player.fs-inline .video-toolbar .telmore { display:none !important; }
+.player.fs-inline .vwrap { flex:1 1 auto; min-height:0; display:flex; max-width:none; width:100%; border-radius:0; }
+.player.fs-inline .vgrid { flex:1 1 auto; min-height:0; width:100%; }
+.player.fs-inline .transport { flex:0 0 auto; }
+.player.fs-inline .transport .playback-help { display:none !important; }
+.player.fs-inline .infocard { display:none !important; }
 /* 顶部: 行车信息半透明叠加在画面上方, 复用网页端 telhud (含详情/折叠按钮) */
 .player.fs-mobile .video-toolbar { position:absolute; top:0; left:0; right:0; z-index:6; justify-content:center; padding:6px 54px 6px 8px; background:linear-gradient(to bottom, rgba(0,0,0,.5), rgba(0,0,0,0)); pointer-events:none; }
 .player.fs-mobile .video-toolbar > * { pointer-events:auto; }
@@ -7011,10 +7022,13 @@ function drawTimeline() {
   }
 }
 
-function timelineGapAt(clientX) {
+function timelineGapAt(clientX, clientY) {
+  const rotated = byId('player').classList.contains('force-landscape');
   return [...byId('track-bands').querySelectorAll('.gap')].find(band => {
     const rect = band.getBoundingClientRect();
-    return clientX >= rect.left - 2 && clientX <= rect.right + 2;
+    return rotated
+      ? (clientY >= rect.top - 2 && clientY <= rect.bottom + 2)
+      : (clientX >= rect.left - 2 && clientX <= rect.right + 2);
   });
 }
 
@@ -8431,6 +8445,7 @@ function closePlayer() {
   byId('vgrid').replaceChildren();
   byId('telhud').classList.remove('show');
   byId('player').classList.remove('open', 'expanded', 'library-open', 'force-landscape');
+  syncScreenBtnIcon();
   byId('livep').hidden = true;
   document.body.classList.remove('watching');
   if (window.syncHeaderHeight) window.syncHeaderHeight();
@@ -8456,7 +8471,7 @@ byId('trigger-marker').onclick = () => { if (triggerTime !== null) seekWall(trig
    若 tick 抢先把滑杆值写回旧位置，就会出现「拖到位又弹回去、要再拖一次」。
    现在按最后位置节流即时 seek，并在松手时以手指位置为准提交。 */
 let seekScrubTarget = null, seekScrubDone = null, seekScrubTimer = null, seekScrubAt = 0;
-let seekGesture = false, seekGestureDone = false, seekPointerX = null;
+let seekGesture = false, seekGestureDone = false, seekPointerX = null, seekPointerY = null;
 function scrubSeekNow() {
   seekScrubTimer = null;
   if (seekScrubTarget === null || !curClips.length) return;
@@ -8478,16 +8493,28 @@ function commitScrubSeek() {
   if (target !== null && curClips.length && (seekScrubDone === null || Math.abs(target - seekScrubDone) > .02)) seekWall(target);
   seekScrubDone = null;
 }
-function seekTargetAt(clientX) {
+/* 进度条位置 -> 比例: 强制横屏把播放器旋转 90°, 此时进度条本地长轴 = 屏幕 Y 轴 (向下为正),
+   必须按本地长轴算, 否则旋转后横拖没反应、竖滑误触、且跳动极快。 */
+function seekRatioAt(clientX, clientY) {
+  const el = byId('seek'); if (!el) return null;
+  const rect = el.getBoundingClientRect();
+  const rotated = byId('player').classList.contains('force-landscape');
+  const along = rotated ? (clientY - rect.top) : (clientX - rect.left);
+  const len = rotated ? rect.height : rect.width;
+  return Math.max(0, Math.min(1, (along - 8) / Math.max(1, len - 16)));
+}
+function seekTargetAt(clientX, clientY) {
   const el = byId('seek');
   if (!el || !curClips.length) return null;
-  const rect = el.getBoundingClientRect();
-  const ratio = Math.max(0, Math.min(1, (clientX - rect.left - 8) / Math.max(1, rect.width - 16)));
+  const ratio = seekRatioAt(clientX, clientY);
+  if (ratio === null) return null;
   return timelineBounds().start + ratio * Number(el.max);
 }
 byId('seek').onpointerdown = event => {
-  seekPointerStart = event.clientX;
+  const rotated = byId('player').classList.contains('force-landscape');
+  seekPointerStart = rotated ? event.clientY : event.clientX; // 沿本地长轴的起点, 用于松手时判是否为「点击」
   seekPointerX = event.clientX;
+  seekPointerY = event.clientY;
   seekGesture = true;
   seekGestureDone = false;
   seekScrubTarget = null;
@@ -8496,21 +8523,24 @@ byId('seek').onpointerdown = event => {
   dropPrefetch();
 };
 byId('seek').onpointermove = function(event) {
-  const gap = timelineGapAt(event.clientX);
+  const gap = timelineGapAt(event.clientX, event.clientY);
   this.title = gap?.title || '';
   if (!curClips.length) return;
   const rect = this.getBoundingClientRect();
-  const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left - 8) / Math.max(1, rect.width - 16)));
+  const rotated = byId('player').classList.contains('force-landscape');
+  const ratio = seekRatioAt(event.clientX, event.clientY);
   const hover = byId('seek-hover');
   hover.textContent = wallLabel(recordingTime(timelineBounds().start + ratio * Number(this.max)));
-  hover.style.left = (8 + ratio * Math.max(0, rect.width - 16)) + 'px';
+  if (rotated) { hover.style.top = (8 + ratio * Math.max(0, rect.height - 16)) + 'px'; hover.style.left = ''; }
+  else { hover.style.left = (8 + ratio * Math.max(0, rect.width - 16)) + 'px'; hover.style.top = ''; }
   hover.hidden = false;
   // 手指/鼠标按下拖动时直接按指针位置跳转，不依赖 range 的 input 事件，
-  // 保证移动端滑到哪就跳到哪。
+  // 保证移动端滑到哪就跳到哪 (旋转 90° 时按本地长轴算, 修复横拖无反应 / 竖滑误触 / 太快)。
   if (seekGesture && seekPointerStart !== null && !seekGestureDone) {
-    seekPointerX = event.clientX;
-    const target = seekTargetAt(event.clientX);
+    seekPointerX = event.clientX; seekPointerY = event.clientY;
+    const target = seekTargetAt(event.clientX, event.clientY);
     if (target !== null) {
+      byId('seek').value = String(ratio * Number(byId('seek').max)); // 旋转时 range 自身不响应, 手动写值让旋钮跟着走
       byId('track-bands').style.setProperty('--played', (target - timelineBounds().start) / Math.max(.001, Number(this.max)) * 100 + '%');
       queueScrubSeek(target);
     }
@@ -8518,8 +8548,9 @@ byId('seek').onpointermove = function(event) {
 };
 byId('seek').onpointerleave = function() { this.removeAttribute('title'); byId('seek-hover').hidden = true; };
 byId('seek').onpointerup = event => {
-  if (seekPointerStart !== null && Math.abs(event.clientX - seekPointerStart) < 4) {
-    const gap = timelineGapAt(event.clientX);
+  const alongUp = byId('player').classList.contains('force-landscape') ? event.clientY : event.clientX;
+  if (seekPointerStart !== null && Math.abs(alongUp - seekPointerStart) < 4) {
+    const gap = timelineGapAt(event.clientX, event.clientY);
     if (gap) {
       const label = gap.title;
       // Native range controls can omit click on touch; wait until their change event finishes.
@@ -8528,24 +8559,24 @@ byId('seek').onpointerup = event => {
   }
   seekPointerStart = null;
   if (seekGesture && !seekGestureDone) {
-    const target = seekTargetAt(event.clientX);
+    const target = seekTargetAt(event.clientX, event.clientY);
     if (target !== null) seekScrubTarget = target;
     commitScrubSeek();
   }
-  seekPointerX = null;
+  seekPointerX = null; seekPointerY = null;
 };
 function finishSeek() {
   editingSeek = false;
   // Flush a refresh deferred during the gesture, including manual-only live mode.
   setTimeout(() => { if (liveMode && liveDirty && !editingSeek) liveTick(); }, 0);
 }
-window.addEventListener('pointerup', () => { commitScrubSeek(); seekPointerX = null; finishSeek(); });
-window.addEventListener('pointercancel', () => { commitScrubSeek(); seekPointerX = null; finishSeek(); seekPointerStart = null; });
+window.addEventListener('pointerup', () => { commitScrubSeek(); seekPointerX = null; seekPointerY = null; finishSeek(); });
+window.addEventListener('pointercancel', () => { commitScrubSeek(); seekPointerX = null; seekPointerY = null; finishSeek(); seekPointerStart = null; });
 byId('seek').oninput = function() {
   if (!curClips.length || (seekGesture && seekGestureDone)) return;
   editingSeek = true;
   const target = seekGesture && seekPointerX !== null
-    ? seekTargetAt(seekPointerX)
+    ? seekTargetAt(seekPointerX, seekPointerY)
     : timelineBounds().start + Number(this.value);
   if (target === null) return;
   byId('track-bands').style.setProperty('--played', (target - timelineBounds().start) / Math.max(.001, Number(this.max)) * 100 + '%');
@@ -8573,6 +8604,7 @@ document.addEventListener('fullscreenchange', () => {
   // 进入全屏时尝试锁横屏 (Android 系统播放器 requestFullscreen 走这里; iOS webkit 方式不触发此事件)
   if (fe) tryLockLandscape();
   syncForcedLandscape();
+  syncScreenBtnIcon();
   // 系统播放器 (video 原生全屏) 退出后清理进入前加的亮度滤镜; fs-inline 不走原生全屏, 跳过
   if (fsNativeVideo && !fsInline && document.fullscreenElement !== fsNativeVideo) fsNativeRestore();
   // 系统退出全屏 (如浏览器返回/手势) 时同步退出自定义全屏层
@@ -8619,6 +8651,7 @@ async function togglePlayerFullscreen() {
     unlock();
     try { await document.exitFullscreen(); } catch (e) {}
     syncForcedLandscape();
+    syncScreenBtnIcon();
     return;
   }
   if (player.classList.contains('expanded')) {
@@ -8626,6 +8659,7 @@ async function togglePlayerFullscreen() {
     player.classList.remove('expanded', 'force-landscape');
     if (window.syncHeaderHeight) window.syncHeaderHeight();
     layoutPlayer();
+    syncScreenBtnIcon();
     return;
   }
   const root = document.documentElement;
@@ -8636,6 +8670,7 @@ async function togglePlayerFullscreen() {
   if (!document.fullscreenElement) player.classList.add('expanded');
   await tryLockLandscape();
   syncForcedLandscape();
+  syncScreenBtnIcon();
 }
 byId('screenbtn').onclick = togglePlayerFullscreen;
 /* ==================== 移动端全屏 ====================
@@ -8797,6 +8832,20 @@ function refreshFsInline() {
   try { v.controls = false; v.playbackRate = baseRate; v.style.filter = ''; } catch (e) {}
   fsPinchAttach();
 }
+/* 同步右上角全屏按钮图标: 全屏态显示「缩小」(退出) 图标, 非全屏显示「放大」图标。
+   由 enter/exit 各分支与 fullscreenchange / closePlayer 统一调用。 */
+function syncScreenBtnIcon() {
+  const btn = byId('screenbtn'); if (!btn) return;
+  const p = btn.querySelector('path');
+  const player = byId('player');
+  const full = !!document.fullscreenElement || fsInline || isFsMobile() ||
+    (player && player.classList.contains('expanded'));
+  if (p) p.setAttribute('d', full
+    ? 'M9 9H4V4M15 9h5V4M9 15H4v5M15 15h5v5'   // 退出全屏: 四角向内
+    : 'M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5'); // 进入全屏: 四角向外
+  btn.setAttribute('aria-label', full ? '退出全屏' : '全屏');
+  btn.setAttribute('title', full ? '退出全屏' : '全屏');
+}
 async function enterFsInline() {
   const v = byId('vgrid').querySelector('video');
   if (!v) { await enterFsMobile(); return; }
@@ -8814,6 +8863,7 @@ async function enterFsInline() {
   layoutPlayer();
   renderBright(); // 亮度由 #vgrid 的 filter 生效
   fsPinchAttach();
+  syncScreenBtnIcon();
 }
 async function enterFsNative() {
   const v = byId('vgrid').querySelector('video');
@@ -8880,9 +8930,11 @@ async function enterFsMobile() {
   layoutPlayer();
   renderBright();
   syncFsBar();
+  syncScreenBtnIcon();
 }
 async function exitFsMobile() {
   fsInlineCleanup(); // 退出 iOS 内联全屏: 还原视频控件/亮度滤镜/捏合监听
+  fsPic = null; releasePictureSpeed(); // 清理可能进行中的画面手势 (长按/亮度)
   const player = byId('player');
   player.classList.remove('fs-mobile', 'fs-tel-hidden');
   const ui = byId('fs-ui'); if (ui) ui.hidden = true;
@@ -8893,6 +8945,7 @@ async function exitFsMobile() {
   landscapeLocked = false;
   syncForcedLandscape();
   layoutPlayer();
+  syncScreenBtnIcon();
 }
 async function toggleFsMobile() { if (isFsMobile() || fsInline) { await exitFsMobile(); return; } await enterFsNative(); }
 /* 全屏内手势: 上下滑动退出, 左右滑动调节进度 (1× 时);
@@ -8997,9 +9050,11 @@ let pictureHoldRate = 0;
 let rateSlideBase = 0, lastFlashRate = 0;
 const RATE_POS_DEADZONE = 10;        // 按下点附近 ±px 保持基准速率, 避免抖动
 const RATE_POS_PX_PER_OCTAVE = 60;   // 每位移多少像素速率 ×2 / ÷2
+let fsPic = null;
 function releasePictureSpeed() {
   clearTimeout(pictureHoldTimer); pictureHoldTimer = 0;
-  const vg = byId('vgrid'); if (vg) vg.style.touchAction = ''; // 恢复原生滚动
+  fsPic = null;
+  const vg = byId('vgrid'); if (vg && !fsInline) vg.style.touchAction = ''; // 恢复原生滚动 (fs-inline 由进/出全屏统一管理)
   pictureHoldRate = 0; rateSlideBase = 0; lastFlashRate = 0;
   if (!pictureHolding) return;
   pictureHolding = false; suppressPictureClick = true;
@@ -9046,10 +9101,17 @@ let pictureHoldStartX = 0, pictureHoldStartY = 0;
    按下后一旦手指明显移动 (滚动/拖动), 取消长按并抑制点击, 避免误触快进或播放/暂停。 */
 byId('vgrid').addEventListener('pointerdown', event => {
   if (isFsMobile()) return; // 全屏内手势由 fsOnPointer* 接管 (上下退出 / 左右调进度)
+  // fs-inline 下放大后 / 双指捏合归 fsPinch, 这里不抢; 并取消可能挂起的长按
+  if (fsInline && fsPinch && (fsPinch.scale > 1.001 || fsPinch.pts.size > 1)) {
+    clearTimeout(pictureHoldTimer); pictureHoldTimer = 0; fsPic = null; return;
+  }
   if (event.button !== 0 || event.target.closest('button') || !curClips.length) return;
   suppressPictureClick = false;
-  pictureHoldStartX = event.clientX;
+  // 强制横屏旋转 90° 时, 手势按画面本地坐标算 (屏幕 Y = 本地 X, 屏幕 -X = 本地 Y, 与 fsPinch 一致)
+  const rotated = fsInline && byId('player').classList.contains('force-landscape');
+  pictureHoldStartX = rotated ? event.clientY : event.clientX;
   pictureHoldStartY = event.clientY;
+  if (fsInline) fsPic = { x: event.clientX, y: event.clientY, axis: null, mode: null, bright: Number(vbright) };
   const rect = byId('vgrid').getBoundingClientRect();
   const edge = Math.max(40, Math.min(64, rect.width * 0.14));
   // 两侧边缘: 点击不触发播放/暂停 (留给上下滚动), 但长按仍可快进
@@ -9078,6 +9140,30 @@ byId('vgrid').addEventListener('pointerleave', releasePictureSpeed);
    长按已触发后: 移动改为调节播放速率 (见 adjustHoldRate), 不再取消长按。 */
 byId('vgrid').addEventListener('pointermove', event => {
   if (isFsMobile()) return;
+  const rotated = fsInline && byId('player').classList.contains('force-landscape');
+  const localX = rotated ? event.clientY : event.clientX;
+  if (fsInline) {
+    if (pictureHolding) { adjustHoldRate(localX); event.preventDefault(); return; }
+    if (fsPic) {
+      // 本地坐标位移: 屏幕 Y = 本地 X, 屏幕 -X = 本地 Y
+      const ldx = rotated ? (event.clientY - fsPic.y) : (event.clientX - fsPic.x);
+      const ldy = rotated ? -(event.clientX - fsPic.x) : (event.clientY - fsPic.y);
+      if (!fsPic.axis) {
+        if (Math.hypot(ldx, ldy) < 8) return;
+        fsPic.axis = Math.abs(ldy) > Math.abs(ldx) ? 'v' : 'h';
+        clearTimeout(pictureHoldTimer); pictureHoldTimer = 0; // 已拖动, 取消长按
+        fsPic.mode = (fsPic.axis === 'v') ? 'brightness' : 'locked';
+        suppressPictureClick = true;
+      }
+      if (fsPic.mode === 'brightness') {
+        const g = byId('vgrid');
+        const sens = 3 / Math.max(120, g ? g.clientHeight : 300);
+        setBright(fsPic.bright - ldy * sens); // 本地向上 (-Y) 增亮, 向下减亮
+      }
+      event.preventDefault(); // 纵向调亮度 / 横向锁定, 都不让页面滚动或触发别的手势
+      return;
+    }
+  }
   if (pictureHolding) {
     adjustHoldRate(event.clientX);
     event.preventDefault();
