@@ -541,7 +541,7 @@ SOCK_TIMEOUT = 30               # 单连接读写超时秒数, 防慢连接长�
 # 升级方式: 从 GitHub 仓库拉 version.json (清单) 比对版本号, 再下 sentry-viewer.py 覆盖本机文件并重启。
 # 国内直连 raw.githubusercontent 与 fastly/testingcf.jsdelivr 会被 RST 或 TLS 干扰 (实测 1 秒内断开),
 # 下面这几个是逐个实测能通的 (数字为实测耗时); 全部并发竞速, 任一可用即可, 抖动时互相补位。
-APP_VERSION = "2026.11.29.018"
+APP_VERSION = "2026.11.29.019"
 VIEWER_BUILD = APP_VERSION
 OTA_REPOS = ["jiaoting/tesla-sentry-f50"]   # 仅保留作者仓库, 分支仍可选择
 OTA_DEFAULT_REPO = OTA_REPOS[0]
@@ -8936,7 +8936,8 @@ byId('vgrid').addEventListener('click', event => {
   togglePlay();
 });
 /* ---------- 单路播放画面放大/缩小 (桌面右键, 仅全览以外的单路界面) ----------
-   - 右键单击: 以点击点为中心逐级放大 (2 → 3 → 4 → 8×); 右键双击: 逐级缩小 (最小 1×)。
+   - 右键单击: 逐级放大 (2 → 3 → 4 → 8×), 以点击点为中心放大, 且把点击点处的画面移到屏幕中心;
+     右键双击: 逐级缩小 (最小 1×), 以点击点为中心缩小、保持该点不动。
      单击动作延迟 ZOOM_DBL_MS 执行, 以便在窗口内识别第二次右键; 窗口内第二次右键判为缩小。
    - 放大后按住右键拖动平移: 一旦判定为拖动立即取消待执行的右键单击放大, 仅平移 (拖动绝不触发放大)。
    - 右上角 70% 透明缩略图显示当前可视区域, 点击/拖动都可定位; 缩略图右侧关闭图标恢复 100% 并收起。
@@ -9021,6 +9022,24 @@ function zoomAboutPoint(cx, cy, newScale) {
   camZoomClamp();
   applyCamZoom();
 }
+/* 右键单击放大: 倍率改为 newScale, 且把 (clientX, clientY) 处的画面点移到屏幕中心。
+   内容坐标 P = (off - t) / oldS (相对画面中心, 未缩放); 放大后令 P 落到中心 => t_new = -P * newScale。
+   靠近边缘的点会被 camZoomClamp 拉回, 避免露出黑边, 此时尽量靠近中心。 */
+function zoomToCenterPoint(cx, cy, newScale) {
+  const cell = camZoomCell(); if (!cell) return;
+  if (Math.abs(newScale - camZoom) < 1e-6) return;
+  const rect = cell.getBoundingClientRect();
+  const cw = cell.clientWidth || 1, ch = cell.clientHeight || 1;
+  const offX = cx - rect.left - cw / 2;
+  const offY = cy - rect.top - ch / 2;
+  const oldS = camZoom;
+  camZoom = newScale;
+  camZoomX = -((offX - camZoomX) / oldS) * newScale;
+  camZoomY = -((offY - camZoomY) / oldS) * newScale;
+  if (camZoom <= 1.001) { camZoom = 1; camZoomX = 0; camZoomY = 0; }
+  camZoomClamp();
+  applyCamZoom();
+}
 function camZoomRightClick(cx, cy) {
   if (camZoomTimer) {           // 窗口内的第二次右键 => 双击, 逐级缩小 (最小 1×)
     clearTimeout(camZoomTimer); camZoomTimer = 0;
@@ -9035,7 +9054,7 @@ function camZoomRightClick(cx, cy) {
     camZoomTimer = 0;
     const target = nextZoomStepIn();
     if (Math.abs(target - camZoom) < 1e-6) { flashPlayer('已达最大 ' + ZOOM_MAX + '×'); return; }
-    zoomAboutPoint(camZoomClickX, camZoomClickY, target);
+    zoomToCenterPoint(camZoomClickX, camZoomClickY, target); // 放大并把单击点画面移到屏幕中心
     flashPlayer(Math.round(camZoom * 100) + '%');
   }, ZOOM_DBL_MS);
 }
