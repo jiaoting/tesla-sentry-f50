@@ -541,7 +541,7 @@ SOCK_TIMEOUT = 30               # 单连接读写超时秒数, 防慢连接长�
 # 升级方式: 从 GitHub 仓库拉 version.json (清单) 比对版本号, 再下 sentry-viewer.py 覆盖本机文件并重启。
 # 国内直连 raw.githubusercontent 与 fastly/testingcf.jsdelivr 会被 RST 或 TLS 干扰 (实测 1 秒内断开),
 # 下面这几个是逐个实测能通的 (数字为实测耗时); 全部并发竞速, 任一可用即可, 抖动时互相补位。
-APP_VERSION = "2026.11.29.016"
+APP_VERSION = "2026.11.29.017"
 VIEWER_BUILD = APP_VERSION
 OTA_REPOS = ["jiaoting/tesla-sentry-f50"]   # 仅保留作者仓库, 分支仍可选择
 OTA_DEFAULT_REPO = OTA_REPOS[0]
@@ -16998,7 +16998,13 @@ def external_card_info():
         devs = [x for x in os.listdir(pdir) if re.match(r"^" + re.escape(parent) + r"p?\d+$", x)] or [parent]
         for dev in devs:
             path = "/dev/" + dev
-            lst = mounts.get(path) or []
+            # 挂载状态统一用 _dev_match 判定 (realpath 解析 + 同卡分区匹配), 与挂载/卸载动作层一致;
+            # 旧写法 mounts.get(path) 只按 /proc/mounts 源设备字符串精确取键, 卡已挂载却因设备节点
+            # 别名/软链接差异取不到时, 展示层会误报「未挂载」(动作层却能识别), 两者不一致。
+            lst = []
+            for src, mlist in mounts.items():
+                if _dev_match(src, path):
+                    lst.extend(mlist)
             fstype = _blkid(path)
             # 未格式化的新卡也列出来 (fstype/mount 都为空), 方便直接初始化
             mp = lst[0][0] if lst else ""

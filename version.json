@@ -1,5 +1,5 @@
 {
-  "version": "2026.11.29.016",
+  "version": "2026.11.29.017",
   "date": "2026-11-29",
   "files": [
     "storage_allocation.py",
@@ -15,6 +15,8 @@
     "source_url": "https://johnvansickle.com/ffmpeg/releases/ffmpeg-7.0.2-arm64-static.tar.xz"
   },
   "notes": [
+    "修复外置卡已挂载时管理界面仍显示「未挂载」: 外置卡信息的挂载状态检测从按 /proc/mounts 源设备字符串精确取键 (mounts.get), 统一改为与挂载/卸载动作层一致的 _dev_match 判定 (realpath 解析 + 同卡分区匹配), 消除设备节点别名/软链接导致的展示层与动作层判断不一致; 连带修复挂载/卸载按钮自动选卡时的挂载判断准确性",
+    "—— 以下为 2026.11.29.016 更新 ——",
     "移动端全屏调用系统播放器时强制横屏：进入全屏（fullscreenchange）即调 screen.orientation.lock('landscape')，修复 Android 上原锁横屏只挂在 webkitbeginfullscreen（iOS 专有事件）导致不生效的问题；tryLockLandscape 增加粗指针判断，避免桌面端误锁显示器方向",
     "—— 以下为 2026.11.29.015 更新 ——",
     "播放页长按并拖动改变速率的逻辑统一改为方向制：以按下点为基准，向左拖动速率变小、向右拖动速率变大（死区 ±10px 内保持基准倍率，每移动 60px 翻一倍/减半，钳制 0.5–16×）；不再以画面中线为对称基准",
