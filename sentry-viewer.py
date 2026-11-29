@@ -541,7 +541,7 @@ SOCK_TIMEOUT = 30               # 单连接读写超时秒数, 防慢连接长�
 # 升级方式: 从 GitHub 仓库拉 version.json (清单) 比对版本号, 再下 sentry-viewer.py 覆盖本机文件并重启。
 # 国内直连 raw.githubusercontent 与 fastly/testingcf.jsdelivr 会被 RST 或 TLS 干扰 (实测 1 秒内断开),
 # 下面这几个是逐个实测能通的 (数字为实测耗时); 全部并发竞速, 任一可用即可, 抖动时互相补位。
-APP_VERSION = "2026.11.29.012"
+APP_VERSION = "2026.11.29.013"
 VIEWER_BUILD = APP_VERSION
 OTA_REPOS = ["jiaoting/tesla-sentry-f50"]   # 仅保留作者仓库, 分支仍可选择
 OTA_DEFAULT_REPO = OTA_REPOS[0]
@@ -2736,11 +2736,11 @@ body.watching { overscroll-behavior:none; }
 .vcell .cload { position:absolute; left:0; top:0; right:0; bottom:0; display:flex; align-items:center; justify-content:center; gap:7px; font-size:12.5px; color:#c6cdd4; background:rgba(10,13,18,.6); pointer-events:none; }
 .vcell .cload.err { color:#ff6b66; }
 .vcell .cload .spin { width:14px; height:14px; border:2px solid #3a4450; border-top-color:#10b981; border-radius:50%; animation:cspin .8s linear infinite; }
-/* 单路播放放大: 右上角返回按钮 + 70% 透明缩略图 (显示可视区域, 点击定位) */
+/* 单路播放放大: 右上角 70% 透明缩略图 (显示可视区域, 点击/拖动定位) + 右侧关闭图标 (恢复 100% 并收起) */
 .vcell video { transform-origin:50% 50%; will-change:transform; }
 .vcell.zoomed video { cursor:grab; }
 .vcell.zooming video { cursor:grabbing; }
-.vcell .czoom-tools { position:absolute; top:8px; right:8px; z-index:3; display:flex; flex-direction:column; align-items:flex-end; gap:6px; }
+.vcell .czoom-tools { position:absolute; top:8px; right:8px; z-index:3; display:flex; flex-direction:row; align-items:flex-start; gap:6px; }
 .vcell .czoom-reset { width:26px; height:26px; padding:0; border-radius:6px; border:1px solid rgba(255,255,255,.28); background:rgba(20,24,29,.78); color:#e8eef4; display:flex; align-items:center; justify-content:center; cursor:pointer; }
 .vcell .czoom-reset svg { width:16px; height:16px; }
 .vcell .czoom-map { position:relative; width:132px; height:74px; border-radius:6px; overflow:hidden; border:1px solid rgba(255,255,255,.24); background:#000; cursor:crosshair; opacity:.7; }
@@ -3300,6 +3300,9 @@ body.watching { overflow:hidden; }
 .playback-help .ph-line { display:flex; align-items:center; gap:6px; white-space:nowrap; overflow-x:auto; scrollbar-width:none; }
 .playback-help .ph-line::-webkit-scrollbar { display:none; }
 .playback-help .ph-key,.playback-help .ph-kb-t { white-space:nowrap; flex:0 0 auto; }
+/* 快捷说明随视图切换: 全览只显示全览行, 单路隐藏全览行 */
+.player:not(.cam-all) .playback-help .ph-gallery { display:none; }
+.player.cam-all .playback-help .ph-single { display:none; }
 /* 工具行: 快捷键在最左, 右侧依次锁定/删除/导出/亮度/截屏/分辨率/速度/全屏 */
 .viewtools { gap:4px; }
 .viewtools #record-lock,.viewtools #record-delete,.viewtools .pdl { width:36px; min-width:36px; height:36px; padding:0; display:inline-flex; align-items:center; justify-content:center; border:1px solid var(--line); border-radius:6px; background:var(--panel); color:var(--text); }
@@ -3782,6 +3785,38 @@ body.settings-open { overflow:hidden; }
 }
 .player.force-landscape .telhud .th-place { flex:0 0 auto; }
 .player.force-landscape .telhud #th-loc { white-space:nowrap; }
+/* ---------- 移动端全屏 (自定义控件层) ----------
+   进入全屏后只留视频画面: 顶部半透明行车信息 + 右上角隐藏/共享 + 底部播放控件。
+   #player 本身的尺寸/隐藏顶栏交由 :root:fullscreen / .expanded 既有规则负责, 这里不重复写 #player 尺寸,
+   避免覆盖 .force-landscape 的 rotate 变换 (教训: 勿在 #player 上写 inline transform)。 */
+.player.fs-mobile .watch-list,
+.player.fs-mobile .tpanel,
+.player.fs-mobile .infocard,
+.player.fs-mobile .transport,
+.player.fs-mobile .clipbar,
+.player.fs-mobile .list-toggle,
+.player.fs-mobile .cambar,
+.player.fs-mobile .ptop,
+.player.fs-mobile .telmore { display:none !important; }
+.player.fs-mobile .vwrap { position:fixed; inset:0; max-width:none; width:100%; height:100%; border-radius:0; z-index:5; }
+.player.fs-mobile .vgrid { width:100%; height:100%; }
+.player.fs-mobile .vcell video { object-fit:contain; }
+/* 顶部: 行车信息半透明叠加在画面上方, 复用网页端 telhud (含详情/折叠按钮) */
+.player.fs-mobile .video-toolbar { position:absolute; top:0; left:0; right:0; z-index:6; justify-content:center; padding:6px 54px 6px 8px; background:linear-gradient(to bottom, rgba(0,0,0,.5), rgba(0,0,0,0)); pointer-events:none; }
+.player.fs-mobile .video-toolbar > * { pointer-events:auto; }
+.player.fs-mobile .telhud { background:rgba(10,12,16,.55) !important; border:1px solid rgba(255,255,255,.12) !important; border-radius:10px; padding:3px 8px; backdrop-filter:blur(2px); -webkit-backdrop-filter:blur(2px); }
+.player.fs-mobile.fs-tel-hidden .video-toolbar { display:none !important; }
+.fs-ui { position:absolute; inset:0; z-index:7; pointer-events:none; }
+.fs-ui > * { pointer-events:auto; }
+.fs-top { position:absolute; top:6px; right:6px; display:flex; gap:6px; }
+.fs-bar { position:absolute; left:0; right:0; bottom:0; display:flex; align-items:center; gap:7px; padding:8px 10px calc(8px + env(safe-area-inset-bottom, 0px)); background:linear-gradient(to top, rgba(0,0,0,.7), rgba(0,0,0,0)); }
+.fs-btn { display:inline-flex; align-items:center; justify-content:center; gap:2px; min-width:34px; height:34px; padding:0 8px; border-radius:8px; border:1px solid rgba(255,255,255,.2); background:rgba(20,24,29,.6); color:#eef2f6; font-size:13px; font-weight:600; cursor:pointer; backdrop-filter:blur(2px); -webkit-backdrop-filter:blur(2px); flex:0 0 auto; }
+.fs-btn svg { width:18px; height:18px; }
+.fs-btn.fs-pp { min-width:40px; height:40px; border-radius:50%; background:rgba(20,24,29,.72); }
+.fs-seek { flex:1 1 auto; min-width:0; }
+.fs-seek input { width:100%; accent-color:#4a9eff; }
+.fs-time { font-size:11px; color:#cfd6dd; font-variant-numeric:tabular-nums; min-width:56px; text-align:center; flex:0 0 auto; }
+.fs-toast { position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); background:rgba(0,0,0,.78); color:#fff; padding:6px 12px; border-radius:8px; font-size:13px; z-index:8; }
 @media (max-width:1199px) {
   .app-header { padding-inline:18px; gap:10px; }
   .app-header .tabs { gap:6px; }
@@ -4134,12 +4169,28 @@ body.settings-open { overflow:hidden; }
       <button type="button" class="startmask" id="startmask">▶ 轻触开始同步播放</button>
       <div class="vgrid" id="vgrid"></div>
       <div class="player-flash" id="player-flash" aria-hidden="true"></div>
+      <div class="fs-ui" id="fs-ui" hidden>
+        <div class="fs-top">
+          <button type="button" class="fs-btn" id="fs-telhide" title="隐藏行车信息" aria-label="隐藏行车信息"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="3"/></svg></button>
+          <button type="button" class="fs-btn" id="fs-share" title="共享视频片段" aria-label="共享视频片段"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 10.5l6.8-4M8.6 13.5l6.8 4"/></svg></button>
+        </div>
+        <div class="fs-bar" id="fs-bar">
+          <button type="button" class="fs-btn fs-pp" id="fs-pp" aria-label="播放"><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg></button>
+          <output class="fs-time" id="fs-cur">--:--:--</output>
+          <div class="fs-seek"><input type="range" id="fs-seek" min="0" max="1" step="0.05" value="0" aria-label="播放进度"></div>
+          <output class="fs-time" id="fs-end">--:--:--</output>
+          <button type="button" class="fs-btn" id="fs-bright" title="画面亮度 1–4×" aria-label="画面亮度"><span id="fs-bright-v">1.0</span>×</button>
+          <button type="button" class="fs-btn" id="fs-rate" title="播放速率" aria-label="播放速率"><span id="fs-rate-v">1</span>×</button>
+          <button type="button" class="fs-btn" id="fs-exit" title="退出全屏" aria-label="退出全屏"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 9H4V4M15 9h5V4M9 15H4v5M15 15h5v5"/></svg></button>
+        </div>
+        <div class="fs-toast" id="fs-toast" hidden></div>
+      </div>
     </div>
     <section class="transport" aria-label="回放控制">
       <div class="clockline"><span id="track-start"></span><output id="ptime">--:--:--</output><span id="track-end"></span></div>
       <div class="timeline-row"><div class="timeline"><div id="track-bands" aria-hidden="true"></div><div id="track-buffer" aria-hidden="true"></div><input type="range" id="seek" min="0" max="1" step="0.05" value="0" aria-label="录像时间"><output id="seek-hover" hidden></output><button id="trigger-marker" hidden>触发时刻</button></div></div>
       <div class="playtools">
-        <div class="playback-help"><div class="ph-line"><span class="ph-kb-t">画面</span><span class="ph-key">单击播放/暂停</span><span class="ph-key">左/右半屏长按<span class="ph-hold-rate">3</span>×快退/快进</span><span class="ph-key">长按后拖动可临时改变速率</span></div><div class="ph-line"><span class="ph-kb-t">鼠标</span><span class="ph-key">右键单/双击 放大/缩小</span><span class="ph-key">按住右键拖动查看</span><span class="ph-key">全览右键/双击进入摄像头</span></div><div class="ph-line"><span class="ph-kb-t">键盘</span><span class="ph-key">空格播放/暂停</span><span class="ph-key">长按<span class="ph-hold-rate">3</span>×快进</span><span class="ph-key">←→1s</span><span class="ph-key">↑↓10s</span></div></div>
+        <div class="playback-help"><div class="ph-line ph-gallery"><span class="ph-kb-t">全览</span><span class="ph-key">单击画面进入单路</span><span class="ph-key">各摄像头右键单击/双击进入</span></div><div class="ph-line ph-single"><span class="ph-kb-t">画面</span><span class="ph-key">单击播放/暂停</span><span class="ph-key">左/右半屏长按<span class="ph-hold-rate">3</span>×快退/快进</span><span class="ph-key">长按后拖动可临时改变速率</span></div><div class="ph-line ph-single"><span class="ph-kb-t">鼠标</span><span class="ph-key">右键单/双击 放大/缩小</span><span class="ph-key">按住右键拖动查看</span></div><div class="ph-line"><span class="ph-kb-t">键盘</span><span class="ph-key">空格播放/暂停</span><span class="ph-key">长按<span class="ph-hold-rate">3</span>×快进</span><span class="ph-key">←→1s</span><span class="ph-key">↑↓10s</span></div></div>
         <div class="shuttle"><button id="skip-back" aria-label="回退十秒">−10s</button><button id="skip-back-one" aria-label="回退一秒">−1s</button><button id="ppbtn" aria-label="播放"><svg class="ic" aria-hidden="true" focusable="false"><use id="ppicon" href="#i-play"/></svg></button><button id="skip-next-one" aria-label="前进一秒">+1s</button><button id="skip-next" aria-label="前进十秒">+10s</button></div>
         <div class="viewtools"><button id="record-lock" disabled onclick="manageRecording('lock')" aria-pressed="false" title="锁定"><svg class="ic"><use href="#i-lock"/></svg><span>锁定</span></button><button id="record-delete" class="delbtn" disabled onclick="manageRecording('delete')" title="删除"><svg class="ic"><use href="#i-trash"/></svg><span>删除</span></button><button class="pdl" onclick="openExport()" title="导出"><svg class="ic"><use href="#i-download"/></svg></button><div class="qsel" id="bsel"><button class="qbtn" id="bbtn" title="画面亮度 1–4×" aria-label="画面亮度" aria-expanded="false" onclick="toggleBright(event)"><svg class="ic"><use href="#i-sun"/></svg></button><div class="bpop" id="bpop" onclick="event.stopPropagation()"><output id="bval">1.0×</output><div class="bslider"><input type="range" id="brange" min="1" max="4" step="0.1" value="1" aria-label="画面亮度" oninput="onBrightInput(this.value)" onchange="flashBright()"></div><button type="button" class="breset" onclick="setBright(1)">复位</button></div></div><button id="shotbtn" title="截屏下载" aria-label="截屏下载" onclick="captureFrame()"><svg class="ic"><use href="#i-camera"/></svg></button><div class="qsel" id="qsel"></div><select id="spdsel" aria-label="播放速度" title="播放速度" onchange="setSpeed(Number(this.value))"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="3">3×</option><option value="4">4×</option><option value="8">8×</option><option value="16">16×</option></select><button id="screenbtn" aria-label="全屏" title="全屏"><svg class="ic" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/></svg></button></div>
       </div>
@@ -4988,6 +5039,7 @@ function renderBright() {
   if (grid) grid.style.filter = vbright === 1 ? '' : `brightness(${vbright})`;
   const btn = document.getElementById('bbtn');
   if (btn) btn.classList.toggle('on', vbright !== 1);
+  syncFsBar(); // 同步移动端全屏亮度按钮显示
 }
 function toggleBright(e) {
   if (e) e.stopPropagation();
@@ -5909,6 +5961,7 @@ function predictGridWidth() {
 function layoutPlayer() {
   const grid = byId('vgrid'), count = grid.children.length;
   const player = byId('player');
+  player.classList.toggle('cam-all', camSel === 'all'); // 全览与单路切换快捷说明
   /* 不支持屏幕方向锁时用 CSS 旋转播放器强制横屏, 此时布局宽高要按旋转前的本地尺寸算 */
   const rotated = player.classList.contains('force-landscape');
   const viewW = rotated ? player.clientWidth : innerWidth;
@@ -7970,6 +8023,7 @@ function updateControls() {
     byId('lv-status').textContent = followLatest ? (atEnd ? '等待新录像' : '跟随最新') : '回看中';
     byId('lv-back').disabled = followLatest && curClipIx === curClips.length - 1;
   }
+  syncFsBar(); // 同步移动端全屏控件层
 }
 
 function seekWall(target, direction = 1, quiet = false) {
@@ -8342,7 +8396,15 @@ function closePlayback() {
 function closePlayer() {
   closeExport(); closeQ();
   if (!byId('player').classList.contains('open')) return;
-  if (document.fullscreenElement === document.documentElement) document.exitFullscreen().catch(() => {});
+  if (isFsMobile()) {
+    // 离开播放器前退出移动端全屏, 避免残留全屏层/方向锁
+    byId('player').classList.remove('fs-mobile', 'fs-tel-hidden');
+    const ui = byId('fs-ui'); if (ui) ui.hidden = true;
+    const grid = byId('vgrid'); if (grid) grid.style.touchAction = '';
+    if (screen.orientation && screen.orientation.unlock) { try { screen.orientation.unlock(); } catch (e) {} }
+    landscapeLocked = false;
+  }
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   closePlayback(); liveMode = false; liveView = 'all';
   byId('vgrid').replaceChildren();
   byId('telhud').classList.remove('show');
@@ -8484,7 +8546,11 @@ byId('seek').onchange = function() {
   finishSeek();
 };
 byId('seek').onblur = finishSeek;
-document.addEventListener('fullscreenchange', () => syncForcedLandscape());
+document.addEventListener('fullscreenchange', () => {
+  syncForcedLandscape();
+  // 系统退出全屏 (如浏览器返回/手势) 时同步退出自定义全屏层
+  if (isFsMobile() && !document.fullscreenElement && !byId('player').classList.contains('expanded')) exitFsMobile();
+});
 let landscapeLocked = false;
 async function tryLockLandscape() {
   try {
@@ -8510,18 +8576,9 @@ function syncForcedLandscape() {
 }
 async function togglePlayerFullscreen() {
   const player = byId('player');
-  // 移动端单路: 「放大」直接用系统播放控件全屏 (原生 video 全屏), 不再做整页缩放
-  if (camSel !== 'all' && matchMedia('(pointer:coarse)').matches) {
-    const v = byId('vgrid').querySelector('video');
-    if (v) {
-      if (typeof v.webkitEnterFullscreen === 'function') {
-        try { v.webkitEnterFullscreen(); return; } catch (e) {}
-      }
-      if (v.requestFullscreen) {
-        try { await v.requestFullscreen(); return; } catch (e) {}
-      }
-    }
-  }
+  // 移动端单路: 走自定义全屏 (容器 requestFullscreen + 控件层); 不再对 <video> 直接 webkitEnterFullscreen
+  // (原生 video 全屏无法叠加亮度/速率/行车信息/共享等自定义控件, 且在部分浏览器经常失效)。
+  if (camSel !== 'all' && matchMedia('(pointer:coarse)').matches) { await toggleFsMobile(); return; }
   const unlock = () => {
     if (screen.orientation && screen.orientation.unlock) { try { screen.orientation.unlock(); } catch (e) {} }
     landscapeLocked = false;
@@ -8549,19 +8606,160 @@ async function togglePlayerFullscreen() {
   syncForcedLandscape();
 }
 byId('screenbtn').onclick = togglePlayerFullscreen;
+/* ==================== 移动端全屏 (自定义控件层) ====================
+   用容器 requestFullscreen 进入系统全屏 (比直接对 <video> webkitEnterFullscreen 更稳,
+   且能叠加自定义控件); 不支持元素全屏的浏览器退回 .expanded 伪全屏 + CSS 旋转横屏。
+   全屏内: 顶部半透明行车信息 (复用 telhud) + 右上角隐藏/共享 + 底部 播放/进度/亮度/速率/退出;
+          手势: 上下滑动退出全屏, 左右滑动调节进度 (不再触发长按调速)。 */
+function isFsMobile() { return byId('player').classList.contains('fs-mobile'); }
+let fsTouch = null, fsToastTimer = 0;
+function fsToast(msg) {
+  const el = byId('fs-toast'); if (!el) return;
+  el.textContent = msg; el.hidden = false;
+  clearTimeout(fsToastTimer);
+  fsToastTimer = setTimeout(() => { el.hidden = true; }, 1400);
+}
+function syncFsBar() {
+  const ui = byId('fs-ui'); if (!ui || ui.hidden) return;
+  const playing = wantedPlay && !atEnd;
+  const pp = byId('fs-pp');
+  if (pp) { const u = pp.querySelector('use'); if (u) u.setAttribute('href', playing ? '#i-pause' : '#i-play'); pp.setAttribute('aria-label', playing ? '暂停' : '播放'); }
+  const bv = byId('fs-bright-v'); if (bv) bv.textContent = Number(vbright).toFixed(1);
+  const rv = byId('fs-rate-v'); if (rv) rv.textContent = String(baseRate);
+  if (!curClips.length) return;
+  if (!editingSeek) { const sk = byId('fs-seek'); if (sk) sk.value = byId('seek').value; }
+  const curEl = byId('fs-cur'); if (curEl) curEl.textContent = byId('ptime').textContent;
+  const endEl = byId('fs-end'); if (endEl) endEl.textContent = byId('track-end').textContent;
+}
+async function enterFsMobile() {
+  const player = byId('player');
+  player.classList.add('fs-mobile');
+  const ui = byId('fs-ui'); if (ui) ui.hidden = false;
+  const grid = byId('vgrid'); if (grid) grid.style.touchAction = 'none'; // 全屏内独占手势
+  let ok = false;
+  if (player.requestFullscreen) { try { await player.requestFullscreen(); ok = true; } catch (e) {} }
+  if (!ok && !document.fullscreenElement) player.classList.add('expanded');
+  await tryLockLandscape();
+  syncForcedLandscape();
+  layoutPlayer();
+  renderBright();
+  syncFsBar();
+}
+async function exitFsMobile() {
+  const player = byId('player');
+  player.classList.remove('fs-mobile', 'fs-tel-hidden');
+  const ui = byId('fs-ui'); if (ui) ui.hidden = true;
+  const grid = byId('vgrid'); if (grid) grid.style.touchAction = '';
+  if (document.fullscreenElement) { try { await document.exitFullscreen(); } catch (e) {} }
+  player.classList.remove('expanded');
+  if (screen.orientation && screen.orientation.unlock) { try { screen.orientation.unlock(); } catch (e) {} }
+  landscapeLocked = false;
+  syncForcedLandscape();
+  layoutPlayer();
+}
+async function toggleFsMobile() { if (isFsMobile()) await exitFsMobile(); else await enterFsMobile(); }
+/* 全屏内手势: 上下滑动退出, 左右滑动调节进度 */
+function fsOnPointerDown(e) {
+  if (!isFsMobile()) return;
+  if (e.target.closest('.fs-bar, .fs-top, .telhud, .video-toolbar')) return; // 控件/信息条上不抢手势
+  const sk = byId('fs-seek');
+  fsTouch = { x: e.clientX, y: e.clientY, seekVal: Number(sk.value), seekW: sk.getBoundingClientRect().width || 1, axis: null };
+}
+function fsOnPointerMove(e) {
+  if (!fsTouch) return;
+  const dx = e.clientX - fsTouch.x, dy = e.clientY - fsTouch.y;
+  if (!fsTouch.axis) {
+    if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+    fsTouch.axis = Math.abs(dx) > Math.abs(dy) ? 'h' : 'v';
+  }
+  if (fsTouch.axis === 'h') {
+    e.preventDefault();
+    const sk = byId('fs-seek');
+    sk.value = String(Math.max(0, Math.min(1, fsTouch.seekVal + dx / fsTouch.seekW)));
+    if (sk.oninput) sk.oninput.call(sk);
+  }
+}
+function fsOnPointerUp(e) {
+  if (!fsTouch) return;
+  const t = fsTouch; fsTouch = null;
+  if (!t.axis) return;
+  const dx = e.clientX - t.x, dy = e.clientY - t.y;
+  if (t.axis === 'v' && Math.abs(dy) > 40 && Math.abs(dx) < 70) { exitFsMobile(); return; }
+  if (t.axis === 'h') {
+    suppressPictureClick = true; // 拖动结束不触发单击播放/暂停
+    const sk = byId('fs-seek');
+    if (curClips.length) {
+      if (seekScrubTarget === null) seekScrubTarget = timelineBounds().start + Number(sk.value);
+      commitScrubSeek();
+    }
+    finishSeek();
+  }
+}
+/* 共享当前视频片段: 优先系统分享面板, 不可用则复制深度链接 */
+async function fsShareClip() {
+  const ev = cur && (cur.event || cur.name);
+  let url = location.origin + location.pathname + '?ev=' + encodeURIComponent((currentCat || '') + '/' + (ev || ''));
+  if (camSel && camSel !== 'all') url += '&cam=' + encodeURIComponent(camSel);
+  const text = '回看录像：' + (ev || '');
+  try {
+    if (navigator.share) { await navigator.share({ title: '特斯拉云哨兵', text, url }); fsToast('已共享'); return; }
+  } catch (err) { if (err && err.name === 'AbortError') return; }
+  try { await navigator.clipboard.writeText(url); fsToast('链接已复制'); }
+  catch (err) { fsToast('无法共享'); }
+}
+function wireFsControls() {
+  const vw = document.querySelector('.vwrap');
+  if (vw) {
+    vw.addEventListener('pointerdown', fsOnPointerDown);
+    vw.addEventListener('pointermove', fsOnPointerMove, { passive: false });
+    vw.addEventListener('pointerup', fsOnPointerUp);
+    vw.addEventListener('pointercancel', () => { fsTouch = null; });
+  }
+  const pp = byId('fs-pp'); if (pp) pp.onclick = e => { e.stopPropagation(); togglePlay(); };
+  const sk = byId('fs-seek');
+  if (sk) {
+    sk.oninput = function () {
+      if (!curClips.length) return;
+      editingSeek = true;
+      const target = timelineBounds().start + Number(this.value);
+      const c = byId('fs-cur'); if (c) c.textContent = wallLabel(recordingTime(target));
+      queueScrubSeek(target);
+    };
+    sk.onchange = function () {
+      if (curClips.length) {
+        if (seekScrubTarget === null) seekScrubTarget = timelineBounds().start + Number(this.value);
+        commitScrubSeek();
+      }
+      finishSeek();
+    };
+  }
+  const br = byId('fs-bright'); if (br) br.onclick = e => { e.stopPropagation(); let v = Number(vbright) + 0.5; if (v > 4.01) v = 1; setBright(v); };
+  const rt = byId('fs-rate'); if (rt) rt.onclick = e => { e.stopPropagation(); const i = SPEEDS.indexOf(baseRate); setSpeed(SPEEDS[(i + 1) % SPEEDS.length]); };
+  const ex = byId('fs-exit'); if (ex) ex.onclick = e => { e.stopPropagation(); exitFsMobile(); };
+  const sh = byId('fs-share'); if (sh) sh.onclick = e => { e.stopPropagation(); fsShareClip(); };
+  const th = byId('fs-telhide');
+  if (th) th.onclick = e => {
+    e.stopPropagation();
+    const p = byId('player');
+    const hidden = p.classList.toggle('fs-tel-hidden');
+    th.setAttribute('aria-label', hidden ? '显示行车信息' : '隐藏行车信息');
+    th.title = hidden ? '显示行车信息' : '隐藏行车信息';
+  };
+}
+wireFsControls();
 let pictureHoldTimer = 0, pictureHolding = false, picturePrevPlaying = false, suppressPictureClick = false;
 let pictureRewindTimer = 0;
 /* 长按已触发后的速率调节: pictureHoldDir 1=快进 -1=快退, pictureHoldRate 为当前速率大小。
    快进直接改 playbackRate; 快退由回跳定时器读取 pictureHoldRate 实现调速。 */
 let pictureHoldDir = 0, pictureHoldRate = 0;
-let rateSlideAnchorX = 0, rateSlideAnchorY = 0, rateSlideBase = 0, lastFlashRate = 0;
-const RATE_SLIDE_TRIGGER = 22;       // 触发速率调节的最小位移 (px), 轻微抖动不改速率
-const RATE_SLIDE_PX_PER_OCTAVE = 72; // 每移动多少像素速率 ×2 或 ÷2
+let holdHalfCenterX = 0, rateSlideBase = 0, lastFlashRate = 0;
+const RATE_POS_DEADZONE = 10;        // 半屏中心附近 ±px 保持基准速率, 避免抖动
+const RATE_POS_PX_PER_OCTAVE = 60;   // 每向外移动多少像素速率 ×2, 向内 ÷2
 function releasePictureSpeed() {
   clearTimeout(pictureHoldTimer); pictureHoldTimer = 0;
   clearInterval(pictureRewindTimer); pictureRewindTimer = 0;
   const vg = byId('vgrid'); if (vg) vg.style.touchAction = ''; // 恢复原生滚动
-  pictureHoldDir = 0; pictureHoldRate = 0; rateSlideBase = 0; lastFlashRate = 0;
+  pictureHoldDir = 0; pictureHoldRate = 0; holdHalfCenterX = 0; rateSlideBase = 0; lastFlashRate = 0;
   if (!pictureHolding) return;
   pictureHolding = false; suppressPictureClick = true;
   rateOverride = 0;
@@ -8571,8 +8769,10 @@ function releasePictureSpeed() {
   else if (!wantedPlay) playAll();
   flashPlayer(baseRate + '×');
 }
-/* 长按已触发后: 上下左右滑动调节速率 (右/上加快, 左/下减慢), 位移按 横向-纵向 合成。
-   需先滑出 RATE_SLIDE_TRIGGER 才生效, 区间内回到基准速率; 画面中心实时显示当前速率。
+/* 长按已触发后: 速率由手指当前横向位置决定 (不再是位移量)。
+   左半屏以左半屏中心为基准: 越靠左 (向外侧) 快退越快, 越靠右 (向屏幕中心) 越慢;
+   右半屏以右半屏中心为基准: 越靠右 (向外侧) 快进越快, 越靠左 (向屏幕中心) 越慢。
+   半屏中心处 = 基准倍率 holdRate(); 每向外 RATE_POS_PX_PER_OCTAVE 像素 ×2, 向内 ÷2, 钳制 0.5~16×。
    与"上下滑动翻页"的隔离: 未长按时 #vgrid 是 touch-action:pan-y, 纵向滑动走浏览器原生页面滚动;
    长按已触发后才把 touch-action 置 none 独占手势用于调速, 松手恢复 pan-y, 两者互不重叠。
    长按已触发后缩放平移让位: pointermove 各分支都用 pictureHolding 守卫, 不会同时平移。 */
@@ -8588,16 +8788,17 @@ function applyHoldRate(r) {
   if (pictureHoldDir > 0) applyRate(r); // 快退: 回跳定时器读取 pictureHoldRate, 无需重设
   showHoldRate(r);
 }
-function adjustHoldRate(cx, cy) {
-  // 上下左右都调速: 位移按 横向-纵向 合成, 右/上为正 (加速), 左/下为负 (减速)。
-  const disp = (cx - rateSlideAnchorX) - (cy - rateSlideAnchorY);
-  if (Math.abs(disp) < RATE_SLIDE_TRIGGER) {
-    if (pictureHoldRate !== rateSlideBase) applyHoldRate(rateSlideBase);
-    return;
+function adjustHoldRate(cx) {
+  // outward > 0 指向半屏外侧 (左半屏向左 / 右半屏向右), < 0 指向屏幕中心
+  const outward = pictureHoldDir > 0 ? (cx - holdHalfCenterX) : (holdHalfCenterX - cx);
+  let r;
+  if (Math.abs(outward) < RATE_POS_DEADZONE) {
+    r = rateSlideBase;
+  } else {
+    const steps = (Math.abs(outward) - RATE_POS_DEADZONE) / RATE_POS_PX_PER_OCTAVE;
+    r = Math.max(0.5, Math.min(16, rateSlideBase * Math.pow(2, (outward > 0 ? 1 : -1) * steps)));
   }
-  const steps = (Math.abs(disp) - RATE_SLIDE_TRIGGER) / RATE_SLIDE_PX_PER_OCTAVE;
-  const r = Math.max(0.5, Math.min(16, rateSlideBase * Math.pow(2, (disp > 0 ? 1 : -1) * steps)));
-  applyHoldRate(r);
+  if (Math.abs(r - pictureHoldRate) > 0.001) applyHoldRate(r);
 }
 let pictureHoldStartX = 0, pictureHoldStartY = 0;
 /* 画面支持鼠标与触屏: 单击播放/暂停; 左半屏长按快退, 右半屏长按快进 (含两侧边缘)。
@@ -8605,6 +8806,7 @@ let pictureHoldStartX = 0, pictureHoldStartY = 0;
    两侧边缘: 单击不触发播放/暂停 (留给页面滚动), 但长按仍可快进/快退;
    按下后一旦手指明显移动 (滚动/拖动), 取消长按并抑制点击, 避免误触快进/快退或播放/暂停。 */
 byId('vgrid').addEventListener('pointerdown', event => {
+  if (isFsMobile()) return; // 全屏内手势由 fsOnPointer* 接管 (上下退出 / 左右调进度)
   if (event.button !== 0 || event.target.closest('button') || !curClips.length) return;
   suppressPictureClick = false;
   pictureHoldStartX = event.clientX;
@@ -8625,8 +8827,7 @@ byId('vgrid').addEventListener('pointerdown', event => {
     const rate = holdRate();
     pictureHoldRate = rate;
     rateSlideBase = rate;
-    rateSlideAnchorX = pictureHoldStartX;
-    rateSlideAnchorY = pictureHoldStartY;
+    holdHalfCenterX = rect.left + (dir > 0 ? rect.width * 0.75 : rect.width * 0.25);
     byId('vgrid').style.touchAction = 'none'; // 长按期间屏蔽原生滚动, 上下左右滑动都能调速
     rateOverride = rate;
     if (dir > 0) {
@@ -8652,8 +8853,9 @@ byId('vgrid').addEventListener('pointerleave', releasePictureSpeed);
 /* 长按未触发时: 手指明显移动 (滚动/拖动) 取消长按并抑制点击, 避免误触;
    长按已触发后: 移动改为调节播放速率 (见 adjustHoldRate), 不再取消长按。 */
 byId('vgrid').addEventListener('pointermove', event => {
+  if (isFsMobile()) return;
   if (pictureHolding) {
-    adjustHoldRate(event.clientX, event.clientY);
+    adjustHoldRate(event.clientX);
     event.preventDefault();
     return;
   }
@@ -8668,6 +8870,7 @@ byId('vgrid').addEventListener('pointermove', event => {
 byId('vgrid').addEventListener('contextmenu', event => {
   if (!curClips.length) return;
   event.preventDefault();
+  if (isFsMobile()) return;
   if (event.target.closest('.czoom-tools')) return; // 缩略图/返回按钮上不触发右键缩放
   if (camZoomMoved) { camZoomMoved = false; return; } // 刚用右键拖动过画面, 不当作点击
   if (camSel === 'all') {
@@ -8676,7 +8879,7 @@ byId('vgrid').addEventListener('contextmenu', event => {
     if (cam) setCam(cam);   // 全览: 右键进入该摄像头
     return;
   }
-  camZoomRightClick();      // 单路: 右键单/双击 放大/缩小
+  camZoomRightClick(event.clientX, event.clientY); // 单路: 右键单/双击 放大/缩小 (以点击点为中心)
 });
 byId('vgrid').addEventListener('dblclick', event => {
   // 全览: 双击 (移动端双击) 进入对应摄像头
@@ -8691,16 +8894,16 @@ byId('vgrid').addEventListener('click', event => {
   togglePlay();
 });
 /* ---------- 单路播放画面放大/缩小 (桌面右键, 仅全览以外的单路界面) ----------
-   - 右键单击: 逐级放大 (约 2.2 → 3.3 → 4 倍); 右键双击: 立即缩回 100% (最小 1×, 不会再小)。
-     单击动作延迟 ZOOM_DBL_MS 执行, 以便在窗口内识别第二次右键; 这样即使双击稍慢
-     也判为"缩回 100%", 不会变成两次放大。
-   - 放大后按住右键拖动平移; 右上角 70% 透明缩略图显示当前可视区域, 点击可定位;
-     缩略图旁的返回图标一键恢复 100% 并收起缩略图。
-   变换作用在 .vcell 内的 video 上, .vcell 的 overflow:hidden 自然裁切。 */
-const ZOOM_FACTOR = 2.2, ZOOM_MAX = 4, ZOOM_DBL_MS = 400;
+   - 右键单击: 以点击点为中心逐级放大 (2 → 3 → 4 → 8×); 右键双击: 逐级缩小 (最小 1×)。
+     单击动作延迟 ZOOM_DBL_MS 执行, 以便在窗口内识别第二次右键; 窗口内第二次右键判为缩小。
+   - 放大后按住右键拖动平移 (拖动过则不触发缩放, 由 camZoomMoved 守卫)。
+   - 右上角 70% 透明缩略图显示当前可视区域, 点击/拖动都可定位; 缩略图右侧关闭图标恢复 100% 并收起。
+   变换作用在 .vcell 内的 video 上, transform-origin 为画面中心, .vcell 的 overflow:hidden 自然裁切。 */
+const ZOOM_STEPS = [1, 2, 3, 4, 8], ZOOM_MAX = 8, ZOOM_DBL_MS = 200;
 let camZoom = 1, camZoomX = 0, camZoomY = 0;
 let camZoomTimer = 0, camZoomPressing = false, camZoomMoved = false;
 let camZoomLastX = 0, camZoomLastY = 0, camZoomMapTimer = 0;
+let camZoomClickX = 0, camZoomClickY = 0, camZoomMapDrag = false;
 function camZoomCell() {
   if (camSel === 'all') return null;
   return byId('vgrid').querySelector('.vcell');
@@ -8736,41 +8939,86 @@ function resetCamZoom() {
   camZoom = 1; camZoomX = 0; camZoomY = 0;
   applyCamZoom();
 }
-function camZoomRightClick() {
-  if (camZoomTimer) {           // 窗口内的第二次右键 => 双击缩小到 100%
+function nextZoomStepIn() {
+  for (const s of ZOOM_STEPS) if (s > camZoom + 1e-6) return s;
+  return ZOOM_MAX;
+}
+function nextZoomStepOut() {
+  let prev = 1;
+  for (const s of ZOOM_STEPS) { if (s < camZoom - 1e-6) prev = s; else break; }
+  return prev;
+}
+/* 以 (clientX, clientY) 为缩放中心把倍率改为 newScale, 保持该点不动 */
+function zoomAboutPoint(cx, cy, newScale) {
+  const cell = camZoomCell(); if (!cell) return;
+  if (Math.abs(newScale - camZoom) < 1e-6) return;
+  const rect = cell.getBoundingClientRect();
+  const cw = cell.clientWidth || 1, ch = cell.clientHeight || 1;
+  const offX = cx - rect.left - cw / 2;
+  const offY = cy - rect.top - ch / 2;
+  const oldS = camZoom;
+  camZoom = newScale;
+  camZoomX = offX - (offX - camZoomX) * (newScale / oldS);
+  camZoomY = offY - (offY - camZoomY) * (newScale / oldS);
+  if (camZoom <= 1.001) { camZoom = 1; camZoomX = 0; camZoomY = 0; }
+  camZoomClamp();
+  applyCamZoom();
+}
+function camZoomRightClick(cx, cy) {
+  if (camZoomTimer) {           // 窗口内的第二次右键 => 双击, 逐级缩小 (最小 1×)
     clearTimeout(camZoomTimer); camZoomTimer = 0;
-    resetCamZoom();
-    flashPlayer('100%');
+    const target = nextZoomStepOut();
+    if (target <= 1.001) { resetCamZoom(); flashPlayer('100%'); return; }
+    zoomAboutPoint(cx, cy, target);
+    flashPlayer(Math.round(target * 100) + '%');
     return;
   }
+  camZoomClickX = cx; camZoomClickY = cy;
   camZoomTimer = setTimeout(() => {
     camZoomTimer = 0;
-    camZoomTo(camZoom <= 1.001 ? ZOOM_FACTOR : camZoom * 1.5);
+    const target = nextZoomStepIn();
+    if (Math.abs(target - camZoom) < 1e-6) { flashPlayer('已达最大 ' + ZOOM_MAX + '×'); return; }
+    zoomAboutPoint(camZoomClickX, camZoomClickY, target);
     flashPlayer(Math.round(camZoom * 100) + '%');
   }, ZOOM_DBL_MS);
 }
 function ensureZoomMap(cell) {
   if (!cell.querySelector('.czoom-tools')) {
     const tools = document.createElement('div'); tools.className = 'czoom-tools';
-    const reset = document.createElement('button');
-    reset.type = 'button'; reset.className = 'czoom-reset'; reset.setAttribute('aria-label', '恢复画面到 100%');
-    reset.innerHTML = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>';
-    reset.onclick = e => { e.stopPropagation(); resetCamZoom(); };
     const map = document.createElement('div'); map.className = 'czoom-map';
     const canvas = document.createElement('canvas'); canvas.width = 264; canvas.height = 148;
     const vp = document.createElement('div'); vp.className = 'czoom-vp';
     map.append(canvas, vp);
-    map.onclick = e => {
-      e.stopPropagation();
+    // 缩略图: 点击 / 拖动都把可视区域定位到光标所在位置
+    const mapTo = (clientX, clientY) => {
       const c = camZoomCell(); if (!c) return;
       const r = map.getBoundingClientRect();
-      const u = (e.clientX - r.left) / Math.max(1, r.width);
-      const w = (e.clientY - r.top) / Math.max(1, r.height);
+      const u = (clientX - r.left) / Math.max(1, r.width);
+      const w = (clientY - r.top) / Math.max(1, r.height);
       camZoomX = (0.5 - u) * c.clientWidth * camZoom;
       camZoomY = (0.5 - w) * c.clientHeight * camZoom;
       camZoomClamp(); applyCamZoom();
     };
-    tools.append(reset, map);
+    map.addEventListener('pointerdown', e => {
+      e.preventDefault(); e.stopPropagation();
+      camZoomMapDrag = true;
+      try { map.setPointerCapture(e.pointerId); } catch (err) {}
+      mapTo(e.clientX, e.clientY);
+    });
+    map.addEventListener('pointermove', e => {
+      if (!camZoomMapDrag) return;
+      e.preventDefault(); e.stopPropagation();
+      mapTo(e.clientX, e.clientY);
+    });
+    const endMapDrag = () => { camZoomMapDrag = false; };
+    map.addEventListener('pointerup', endMapDrag);
+    map.addEventListener('pointercancel', endMapDrag);
+    map.addEventListener('click', e => e.stopPropagation()); // 阻止冒泡到 #vgrid 触发播放/暂停
+    const reset = document.createElement('button');
+    reset.type = 'button'; reset.className = 'czoom-reset'; reset.setAttribute('aria-label', '恢复画面到 100% 并收起缩略图');
+    reset.innerHTML = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+    reset.onclick = e => { e.stopPropagation(); resetCamZoom(); };
+    tools.append(map, reset);
     cell.append(tools);
   }
   if (!camZoomMapTimer) camZoomMapTimer = setInterval(drawZoomMap, 400);
@@ -8802,7 +9050,7 @@ function drawZoomMap() {
 }
 /* 右键按住拖动平移 (放大后) */
 byId('vgrid').addEventListener('pointerdown', e => {
-  if (e.button !== 2 || camSel === 'all' || camZoom <= 1.001) return;
+  if (isFsMobile() || e.button !== 2 || camSel === 'all' || camZoom <= 1.001) return;
   camZoomPressing = true; camZoomMoved = false;
   camZoomLastX = e.clientX; camZoomLastY = e.clientY;
   const cell = camZoomCell(); if (cell) cell.classList.add('zooming');
