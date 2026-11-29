@@ -541,7 +541,7 @@ SOCK_TIMEOUT = 30               # 单连接读写超时秒数, 防慢连接长�
 # 升级方式: 从 GitHub 仓库拉 version.json (清单) 比对版本号, 再下 sentry-viewer.py 覆盖本机文件并重启。
 # 国内直连 raw.githubusercontent 与 fastly/testingcf.jsdelivr 会被 RST 或 TLS 干扰 (实测 1 秒内断开),
 # 下面这几个是逐个实测能通的 (数字为实测耗时); 全部并发竞速, 任一可用即可, 抖动时互相补位。
-APP_VERSION = "2026.11.30.028"
+APP_VERSION = "2026.11.30.029"
 VIEWER_BUILD = APP_VERSION
 OTA_REPOS = ["jiaoting/tesla-sentry-f50"]   # 仅保留作者仓库, 分支仍可选择
 OTA_DEFAULT_REPO = OTA_REPOS[0]
@@ -3778,13 +3778,17 @@ body.settings-open { overflow:hidden; }
   transform-origin:top left; transform:rotate(90deg) translateY(-100%);
   z-index:1000;
 }
-/* 兜底: 即便 force-landscape 类被加到 fs-inline 上, 也不旋转 #player (保持竖直布局流 + 竖向滚动)。
-   正常路径由 syncForcedLandscape 用 !fsInline 跳过加类, 这里仅防残留/竞态。 */
-.player.fs-inline.force-landscape {
-  transform:none !important;
-  width:100vw !important; width:100dvw !important; height:100vh !important; height:100dvh !important;
-  top:0 !important; left:0 !important; right:auto !important; bottom:auto !important;
-}
+/* fs-inline 旋转强制横屏后, 控件改为 overlay 叠在旋转后的整屏视频上 (照搬 fs-mobile 已验证模式):
+   竖屏下要大横屏画面就必须让视频覆盖整屏, 控件不能再走竖直流布局。 */
+.player.fs-inline.force-landscape .pscroll { position:relative; overflow:hidden; height:100%; }
+.player.fs-inline.force-landscape .tpanel { display:none !important; }
+.player.fs-inline.force-landscape .vwrap { position:fixed; inset:0; max-width:none; width:100%; height:100%; border-radius:0; z-index:5; }
+.player.fs-inline.force-landscape .vgrid { width:100%; height:100%; }
+.player.fs-inline.force-landscape .video-toolbar { position:absolute; top:0; left:0; right:0; z-index:6; padding:6px 54px 6px 8px; background:linear-gradient(to bottom, rgba(0,0,0,.45), rgba(0,0,0,0)); pointer-events:none; }
+.player.fs-inline.force-landscape .video-toolbar > * { pointer-events:auto; }
+.player.fs-inline.force-landscape .telhud { flex-wrap:nowrap !important; }
+.player.fs-inline.force-landscape .transport { position:absolute; left:0; right:0; bottom:0; z-index:6; padding:6px 10px calc(8px + env(safe-area-inset-bottom, 0px)); background:linear-gradient(to top, rgba(0,0,0,.72), rgba(0,0,0,0)); }
+.player.fs-inline.force-landscape .infocard { display:none !important; }
 /* iOS 强制旋转时系统媒体查询仍是竖屏，单独保证所有驾驶信息图标处于同一行。 */
 .player.force-landscape .telhud {
   flex:1 0 100%; width:100%; max-width:100%; margin:4px 0 0;
@@ -6042,7 +6046,11 @@ function layoutPlayer() {
   const ptop = document.querySelector('.player .ptop');
   const top = rotated ? ptop.offsetHeight : ptop.getBoundingClientRect().bottom;
   const controls = document.querySelector('.transport').offsetHeight + document.querySelector('.video-toolbar').offsetHeight;
-  const available = viewH - top - controls - 55;
+  // 旋转 overlay 态 (fs-inline force-landscape): 控件悬浮不占流式高度, 视频按整屏高度算
+  const rotFsInline = rotated && fsInline;
+  const effControls = rotFsInline ? 0 : controls;
+  const pad = rotFsInline ? 0 : 55;
+  const available = viewH - top - effControls - pad;
   const limit = landscapePhone ? Math.max(100, viewH - top - 16) :
     immersive ? Math.max(160, available) : Math.max(160, Math.min(viewH * .58, available));
   grid.style.gridTemplateColumns = 'repeat(' + cols + ', minmax(0,1fr))';
@@ -8659,10 +8667,9 @@ function syncForcedLandscape() {
   if (fe && fe.tagName === 'VIDEO') { player.classList.remove('force-landscape'); return; }
   const fullscreen = !!fe || player.classList.contains('expanded');
   if (!fullscreen || landscapeLocked) player.classList.remove('force-landscape');
-  // fs-inline 不整体旋转 #player: 保持竖直布局流, 控件在画面下方、可上下滑动到达;
-  // 整体旋转会把竖直 flex 流转成水平, 把控件挤出屏幕右侧且上下滑无法抵达 (028 修复)。
-  // force-landscape 仍对 fs-mobile (全屏 overlay 控件层) 生效。
-  else if (!fsInline && matchMedia('(pointer:coarse)').matches && matchMedia('(orientation:portrait)').matches) player.classList.add('force-landscape');
+  // 竖屏持机进全屏 (fs-mobile / fs-inline / expanded) 都旋转 #player 强制横屏;
+  // fs-inline 旋转后用 overlay 定位把控件叠在画面上 (见 CSS .player.fs-inline.force-landscape)。
+  else if (matchMedia('(pointer:coarse)').matches && matchMedia('(orientation:portrait)').matches) player.classList.add('force-landscape');
   else player.classList.remove('force-landscape');
   // 退出全屏后顶栏重新出现, 立即重算高度, 不等下一次 resize。
   if (window.syncHeaderHeight) window.syncHeaderHeight();
@@ -8888,7 +8895,7 @@ async function enterFsInline() {
   player.classList.add('fs-inline', 'expanded'); // 页面内全屏, 不调 requestFullscreen
   const ui = byId('fs-ui'); if (ui) ui.hidden = true; // 自定义控件层不出现, 进度条复用非全屏 #seek
   const grid = byId('vgrid'); if (grid) grid.style.touchAction = 'pan-y'; // 单指竖向原生滚动, 禁浏览器捏合 (fsPinch 接管)
-  await tryLockLandscape(); // iOS 不支持方向锁时返回 false; fs-inline 不旋转 #player, 保持竖直布局流
+  await tryLockLandscape(); // iOS 不支持方向锁时返回 false; 旋转由 syncForcedLandscape 通过 force-landscape 完成
   syncForcedLandscape();
   layoutPlayer();
   renderBright(); // 亮度由 #vgrid 的 filter 生效
