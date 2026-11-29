@@ -14,6 +14,18 @@
 
 ---
 
+## 界面预览
+
+> 截图使用模拟事件数据，界面与真机一致。
+
+![网页端事件列表](docs/screenshot-web.png)
+
+![六路同步回放](docs/screenshot-player.png)
+
+<p align="center"><img src="docs/screenshot-mobile.png" width="330" alt="移动端播放"></p>
+
+---
+
 ## 功能列表
 
 | 功能 | 说明 |

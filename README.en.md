@@ -10,7 +10,19 @@
 
 Plug a **ZTE F50 or F50 Storage Edition** into the glovebox USB port instead of the factory USB drive: the car keeps recording as usual, and you open a web page over the F50 Wi-Fi to review 4 / 6 synchronized camera angles, read SEI telemetry frame by frame, and export clips with a driving-info watermark.
 
-This project supports only the ZTE F50 and F50 Storage Edition. Other travel routers, development boards, NAS devices, x86 machines and generic Linux deployment modes are not supported · [deployment overview](docs/overview.png)
+This project supports only the ZTE F50 and F50 Storage Edition. Other travel routers, development boards, NAS devices, x86 machines and generic Linux deployment modes are not supported.
+
+---
+
+## Screenshots
+
+> Screenshots use simulated event data; the UI is identical to a real device.
+
+![Event list in the web UI](docs/screenshot-web.png)
+
+![Six-camera synchronized playback](docs/screenshot-player.png)
+
+<p align="center"><img src="docs/screenshot-mobile.png" width="330" alt="Mobile playback"></p>
 
 ---
 
