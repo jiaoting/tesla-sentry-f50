@@ -541,7 +541,7 @@ SOCK_TIMEOUT = 30               # 单连接读写超时秒数, 防慢连接长�
 # 升级方式: 从 GitHub 仓库拉 version.json (清单) 比对版本号, 再下 sentry-viewer.py 覆盖本机文件并重启。
 # 国内直连 raw.githubusercontent 与 fastly/testingcf.jsdelivr 会被 RST 或 TLS 干扰 (实测 1 秒内断开),
 # 下面这几个是逐个实测能通的 (数字为实测耗时); 全部并发竞速, 任一可用即可, 抖动时互相补位。
-APP_VERSION = "2026.11.30.029"
+APP_VERSION = "2026.11.30.030"
 VIEWER_BUILD = APP_VERSION
 OTA_REPOS = ["jiaoting/tesla-sentry-f50"]   # 仅保留作者仓库, 分支仍可选择
 OTA_DEFAULT_REPO = OTA_REPOS[0]
@@ -11604,12 +11604,7 @@ async function otaApply(force) {
   force = !!force;
   const menu = document.getElementById('upd-force-menu');
   if (menu) { menu.hidden = true; document.getElementById('upd-force-toggle').setAttribute('aria-expanded', 'false'); }
-  const latest = otaInfo && otaInfo.latest;
   if (!force && (!otaInfo || !otaInfo.has_update)) return;
-  const tip = force
-    ? '强制重新安装 v' + (latest || '最新版') + ' ?\n即使版本相同也会重新下载并覆盖程序文件, 服务自动重启约 5 秒。'
-    : '升级到 v' + latest + ' ?\n程序文件会被覆盖, 服务自动重启约 5 秒, 期间页面会短暂打不开。';
-  if (!confirm(tip)) return;
   const btn = document.getElementById('upd-go'), msg = document.getElementById('upd-msg');
   btn.disabled = true;
   // 规则: 更新页不画进度条, 只用一行文字显示阶段 · 百分比 · 已下载/大小 · 实时速度
