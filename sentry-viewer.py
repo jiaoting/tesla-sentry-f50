@@ -541,7 +541,7 @@ SOCK_TIMEOUT = 30               # 单连接读写超时秒数, 防慢连接长�
 # 升级方式: 从 GitHub 仓库拉 version.json (清单) 比对版本号, 再下 sentry-viewer.py 覆盖本机文件并重启。
 # 国内直连 raw.githubusercontent 与 fastly/testingcf.jsdelivr 会被 RST 或 TLS 干扰 (实测 1 秒内断开),
 # 下面这几个是逐个实测能通的 (数字为实测耗时); 全部并发竞速, 任一可用即可, 抖动时互相补位。
-APP_VERSION = "2026.11.29.024"
+APP_VERSION = "2026.11.29.025"
 VIEWER_BUILD = APP_VERSION
 OTA_REPOS = ["jiaoting/tesla-sentry-f50"]   # 仅保留作者仓库, 分支仍可选择
 OTA_DEFAULT_REPO = OTA_REPOS[0]
@@ -3807,6 +3807,7 @@ body.settings-open { overflow:hidden; }
 .player.fs-mobile .vwrap { position:fixed; inset:0; max-width:none; width:100%; height:100%; border-radius:0; z-index:5; }
 .player.fs-mobile .vgrid { width:100%; height:100%; }
 .player.fs-mobile .vcell video { object-fit:contain; }
+.player.fs-inline .vcell video { object-fit:contain; }
 /* 顶部: 行车信息半透明叠加在画面上方, 复用网页端 telhud (含详情/折叠按钮) */
 .player.fs-mobile .video-toolbar { position:absolute; top:0; left:0; right:0; z-index:6; justify-content:center; padding:6px 54px 6px 8px; background:linear-gradient(to bottom, rgba(0,0,0,.5), rgba(0,0,0,0)); pointer-events:none; }
 .player.fs-mobile .video-toolbar > * { pointer-events:auto; }
@@ -8416,7 +8417,7 @@ function closePlayback() {
 function closePlayer() {
   closeExport(); closeQ();
   if (!byId('player').classList.contains('open')) return;
-  if (isFsMobile()) {
+  if (isFsMobile() || fsInline) {
     fsInlineCleanup(); // 还原 iOS 内联全屏给视频加的控件/滤镜/捏合监听
     // 离开播放器前退出移动端全屏, 避免残留全屏层/方向锁
     byId('player').classList.remove('fs-mobile', 'fs-tel-hidden');
@@ -8770,9 +8771,11 @@ function fsNativeRestore() {
 /* iOS 页面内全屏:
    iOS 的 webkitEnterFullscreen 原生全屏和元素全屏都带系统手势 (拖动/捏合 = 退出全屏), 网页无法拦截,
    放大后单指平移必然被系统判为退出。所以 iOS 不再调用任何系统全屏 API, 改为页面内全屏:
-   fs-mobile 容器铺满视口 + 自定义控件层 (fs-ui), 并关闭视频原生 controls —— 原生控件层会吞掉触摸事件,
+   给 #player 加 expanded (铺满视口) + fs-inline, 并关闭视频原生 controls —— 原生控件层会吞掉触摸事件,
    且 iOS 对带控件的视频有"捏合即进系统全屏"的手势, 会导致一放大就退出。
-   视频仍是 iOS 原生渲染; 播放/进度/亮度/速率/退出用 fs-ui, 缩放平移由 fsPinch 接管。
+   控件/进度条/键盘全部沿用非全屏那一套 (.transport / .clipbar / .video-toolbar + 全局键盘),
+   与非全屏状态保持一致; 视频仍是 iOS 原生渲染, 缩放平移由 fsPinch 接管, 竖屏用 force-landscape 旋转兜底横屏。
+   不再使用自定义 fs-ui 控件层 (那套 #fs-seek 的 max 没有随事件总时长同步, 会出现 10 分钟视频几秒到头)。
    Android 仍走系统播放器原生全屏 (enterFsNative) 不变。 */
 let fsInline = false;
 function fsInlineCleanup() {
@@ -8801,14 +8804,15 @@ async function enterFsInline() {
   fsNativeVideo = v;
   try { v.controls = false; v.removeAttribute('controlslist'); v.playbackRate = baseRate; v.style.filter = ''; } catch (e) {}
   const player = byId('player');
-  player.classList.add('fs-mobile', 'fs-inline', 'expanded'); // 页面内全屏, 不调 requestFullscreen
-  const ui = byId('fs-ui'); if (ui) ui.hidden = false; // 退出/播放/进度/亮度/速率
+  // 不加 fs-mobile: 保留非全屏的 .transport / .clipbar / .video-toolbar 等控件与全局键盘, 操作逻辑与非全屏一致;
+  // 只靠 expanded 铺满视口 + fs-inline 标记 (视频原生渲染 + fsPinch 缩放 + force-landscape 旋转)。
+  player.classList.add('fs-inline', 'expanded'); // 页面内全屏, 不调 requestFullscreen
+  const ui = byId('fs-ui'); if (ui) ui.hidden = true; // 自定义控件层不出现, 进度条复用非全屏 #seek
   const grid = byId('vgrid'); if (grid) grid.style.touchAction = 'none';
   await tryLockLandscape(); // iOS 不支持方向锁时返回 false, 由下方 CSS 旋转兜底横屏
   syncForcedLandscape();
   layoutPlayer();
-  renderBright(); // 亮度由 #vgrid 的 filter 生效 (页面内全屏不需要再给 video 加 filter, 避免叠加两次)
-  syncFsBar();
+  renderBright(); // 亮度由 #vgrid 的 filter 生效
   fsPinchAttach();
 }
 async function enterFsNative() {
@@ -8855,7 +8859,11 @@ function syncFsBar() {
   const bv = byId('fs-bright-v'); if (bv) bv.textContent = Number(vbright).toFixed(1);
   const rv = byId('fs-rate-v'); if (rv) rv.textContent = String(baseRate);
   if (!curClips.length) return;
-  if (!editingSeek) { const sk = byId('fs-seek'); if (sk) sk.value = byId('seek').value; }
+  const sk = byId('fs-seek');
+  if (sk) {
+    const src = byId('seek');
+    if (src) { sk.max = src.max; if (!editingSeek) sk.value = src.value; } // 同步事件总时长, 否则长视频几秒就到头
+  }
   const curEl = byId('fs-cur'); if (curEl) curEl.textContent = byId('ptime').textContent;
   const endEl = byId('fs-end'); if (endEl) endEl.textContent = byId('track-end').textContent;
 }
@@ -8886,7 +8894,7 @@ async function exitFsMobile() {
   syncForcedLandscape();
   layoutPlayer();
 }
-async function toggleFsMobile() { if (isFsMobile()) { await exitFsMobile(); return; } await enterFsNative(); }
+async function toggleFsMobile() { if (isFsMobile() || fsInline) { await exitFsMobile(); return; } await enterFsNative(); }
 /* 全屏内手势: 上下滑动退出, 左右滑动调节进度 (1× 时);
    放大后单指平移交给 fsPinch, 双指捏合也交给 fsPinch, 这里不抢。 */
 const fsPointers = new Set();
@@ -8909,7 +8917,7 @@ function fsOnPointerMove(e) {
   if (fsTouch.axis === 'h') {
     e.preventDefault();
     const sk = byId('fs-seek');
-    sk.value = String(Math.max(0, Math.min(1, fsTouch.seekVal + dx / fsTouch.seekW)));
+    sk.value = String(Math.max(0, Math.min(Number(sk.max) || 1, fsTouch.seekVal + dx / fsTouch.seekW)));
     if (sk.oninput) sk.oninput.call(sk);
   }
 }
@@ -9406,7 +9414,7 @@ document.addEventListener('keydown', e => {
   if (storageHelpButton) { const button = storageHelpButton; storageHelpClose(); button.focus(); return; }
   if (byId('expp').classList.contains('open')) { closeExport(); return; }
   if (document.fullscreenElement) return;
-  if (isFsMobile()) { exitFsMobile(); return; } // 页面内全屏: 先完整退出全屏层
+  if (isFsMobile() || fsInline) { exitFsMobile(); return; } // 移动端页面内全屏 (含 iOS fs-inline): 完整退出全屏层
   if (byId('player').classList.contains('expanded')) { byId('player').classList.remove('expanded'); layoutPlayer(); return; }
   closePlayer(); closePanel();
 });
