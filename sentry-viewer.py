@@ -541,7 +541,7 @@ SOCK_TIMEOUT = 30               # 单连接读写超时秒数, 防慢连接长�
 # 升级方式: 从 GitHub 仓库拉 version.json (清单) 比对版本号, 再下 sentry-viewer.py 覆盖本机文件并重启。
 # 国内直连 raw.githubusercontent 与 fastly/testingcf.jsdelivr 会被 RST 或 TLS 干扰 (实测 1 秒内断开),
 # 下面这几个是逐个实测能通的 (数字为实测耗时); 全部并发竞速, 任一可用即可, 抖动时互相补位。
-APP_VERSION = "2026.11.29.013"
+APP_VERSION = "2026.11.29.014"
 VIEWER_BUILD = APP_VERSION
 OTA_REPOS = ["jiaoting/tesla-sentry-f50"]   # 仅保留作者仓库, 分支仍可选择
 OTA_DEFAULT_REPO = OTA_REPOS[0]
@@ -4190,7 +4190,7 @@ body.settings-open { overflow:hidden; }
       <div class="clockline"><span id="track-start"></span><output id="ptime">--:--:--</output><span id="track-end"></span></div>
       <div class="timeline-row"><div class="timeline"><div id="track-bands" aria-hidden="true"></div><div id="track-buffer" aria-hidden="true"></div><input type="range" id="seek" min="0" max="1" step="0.05" value="0" aria-label="录像时间"><output id="seek-hover" hidden></output><button id="trigger-marker" hidden>触发时刻</button></div></div>
       <div class="playtools">
-        <div class="playback-help"><div class="ph-line ph-gallery"><span class="ph-kb-t">全览</span><span class="ph-key">单击画面进入单路</span><span class="ph-key">各摄像头右键单击/双击进入</span></div><div class="ph-line ph-single"><span class="ph-kb-t">画面</span><span class="ph-key">单击播放/暂停</span><span class="ph-key">左/右半屏长按<span class="ph-hold-rate">3</span>×快退/快进</span><span class="ph-key">长按后拖动可临时改变速率</span></div><div class="ph-line ph-single"><span class="ph-kb-t">鼠标</span><span class="ph-key">右键单/双击 放大/缩小</span><span class="ph-key">按住右键拖动查看</span></div><div class="ph-line"><span class="ph-kb-t">键盘</span><span class="ph-key">空格播放/暂停</span><span class="ph-key">长按<span class="ph-hold-rate">3</span>×快进</span><span class="ph-key">←→1s</span><span class="ph-key">↑↓10s</span></div></div>
+        <div class="playback-help"><div class="ph-line ph-gallery"><span class="ph-kb-t">全览</span><span class="ph-key">单击画面进入单路</span><span class="ph-key">各摄像头右键单击/双击进入</span></div><div class="ph-line ph-single"><span class="ph-kb-t">画面</span><span class="ph-key">单击播放/暂停</span><span class="ph-key">长按<span class="ph-hold-rate">3</span>×快进</span><span class="ph-key">长按后左右拖动可临时改变速率</span></div><div class="ph-line ph-single"><span class="ph-kb-t">鼠标</span><span class="ph-key">右键单/双击 放大/缩小</span><span class="ph-key">按住右键拖动查看</span></div><div class="ph-line"><span class="ph-kb-t">键盘</span><span class="ph-key">空格播放/暂停</span><span class="ph-key">长按<span class="ph-hold-rate">3</span>×快进</span><span class="ph-key">←→1s</span><span class="ph-key">↑↓10s</span></div></div>
         <div class="shuttle"><button id="skip-back" aria-label="回退十秒">−10s</button><button id="skip-back-one" aria-label="回退一秒">−1s</button><button id="ppbtn" aria-label="播放"><svg class="ic" aria-hidden="true" focusable="false"><use id="ppicon" href="#i-play"/></svg></button><button id="skip-next-one" aria-label="前进一秒">+1s</button><button id="skip-next" aria-label="前进十秒">+10s</button></div>
         <div class="viewtools"><button id="record-lock" disabled onclick="manageRecording('lock')" aria-pressed="false" title="锁定"><svg class="ic"><use href="#i-lock"/></svg><span>锁定</span></button><button id="record-delete" class="delbtn" disabled onclick="manageRecording('delete')" title="删除"><svg class="ic"><use href="#i-trash"/></svg><span>删除</span></button><button class="pdl" onclick="openExport()" title="导出"><svg class="ic"><use href="#i-download"/></svg></button><div class="qsel" id="bsel"><button class="qbtn" id="bbtn" title="画面亮度 1–4×" aria-label="画面亮度" aria-expanded="false" onclick="toggleBright(event)"><svg class="ic"><use href="#i-sun"/></svg></button><div class="bpop" id="bpop" onclick="event.stopPropagation()"><output id="bval">1.0×</output><div class="bslider"><input type="range" id="brange" min="1" max="4" step="0.1" value="1" aria-label="画面亮度" oninput="onBrightInput(this.value)" onchange="flashBright()"></div><button type="button" class="breset" onclick="setBright(1)">复位</button></div></div><button id="shotbtn" title="截屏下载" aria-label="截屏下载" onclick="captureFrame()"><svg class="ic"><use href="#i-camera"/></svg></button><div class="qsel" id="qsel"></div><select id="spdsel" aria-label="播放速度" title="播放速度" onchange="setSpeed(Number(this.value))"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="3">3×</option><option value="4">4×</option><option value="8">8×</option><option value="16">16×</option></select><button id="screenbtn" aria-label="全屏" title="全屏"><svg class="ic" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/></svg></button></div>
       </div>
@@ -8548,6 +8548,8 @@ byId('seek').onchange = function() {
 byId('seek').onblur = finishSeek;
 document.addEventListener('fullscreenchange', () => {
   syncForcedLandscape();
+  // 系统播放器 (video 原生全屏) 退出后清理进入前加的亮度滤镜
+  if (fsNativeVideo && document.fullscreenElement !== fsNativeVideo) fsNativeRestore();
   // 系统退出全屏 (如浏览器返回/手势) 时同步退出自定义全屏层
   if (isFsMobile() && !document.fullscreenElement && !byId('player').classList.contains('expanded')) exitFsMobile();
 });
@@ -8566,7 +8568,10 @@ async function tryLockLandscape() {
 /* 全屏时强制横向: 优先用屏幕方向锁; iOS 等不支持时把播放器整体旋转 90° */
 function syncForcedLandscape() {
   const player = byId('player');
-  const fullscreen = !!document.fullscreenElement || player.classList.contains('expanded');
+  // 系统播放器 (video 原生全屏) 自带横屏/控件, 不能旋转 #player, 否则退出后会残留布局
+  const fe = document.fullscreenElement;
+  if (fe && fe.tagName === 'VIDEO') { player.classList.remove('force-landscape'); return; }
+  const fullscreen = !!fe || player.classList.contains('expanded');
   if (!fullscreen || landscapeLocked) player.classList.remove('force-landscape');
   else if (matchMedia('(pointer:coarse)').matches && matchMedia('(orientation:portrait)').matches) player.classList.add('force-landscape');
   else player.classList.remove('force-landscape');
@@ -8606,11 +8611,53 @@ async function togglePlayerFullscreen() {
   syncForcedLandscape();
 }
 byId('screenbtn').onclick = togglePlayerFullscreen;
-/* ==================== 移动端全屏 (自定义控件层) ====================
-   用容器 requestFullscreen 进入系统全屏 (比直接对 <video> webkitEnterFullscreen 更稳,
-   且能叠加自定义控件); 不支持元素全屏的浏览器退回 .expanded 伪全屏 + CSS 旋转横屏。
-   全屏内: 顶部半透明行车信息 (复用 telhud) + 右上角隐藏/共享 + 底部 播放/进度/亮度/速率/退出;
-          手势: 上下滑动退出全屏, 左右滑动调节进度 (不再触发长按调速)。 */
+/* ==================== 移动端全屏 ====================
+   优先走「系统播放器」: 对 <video> 调 webkitEnterFullscreen (iOS) / requestFullscreen (Android),
+   得到系统原生控件 (播放/暂停/进度/音量/AirPlay 等)。
+   进入前把能带进系统播放器的设置同步好: 播放速率写入 playbackRate (系统播放器按该速率播放);
+   亮度尝试用 CSS filter (Android Chrome 原生全屏会保留视频元素样式, iOS 原生播放层不保留则忽略)。
+   系统播放器没有亮度/速率/共享/行车信息等自定义控件, 这些不强行叠加。
+   若原生全屏不可用或迟迟没起来 (iOS 上视频未就绪时常见的静默失败), 退回下面的自定义控件全屏层,
+   保证「点全屏」一定能进去; 自定义层内: 顶部半透明行车信息 + 右上角隐藏/共享 +
+   底部 播放/进度/亮度/速率/退出, 上下滑动退出, 左右滑动调进度。 */
+let fsNativeVideo = null, fsNativeGuard = 0;
+function fsNativePrepare(v) {
+  try { v.playbackRate = baseRate; } catch (e) {}
+  try { v.style.filter = vbright === 1 ? '' : 'brightness(' + vbright + ')'; } catch (e) {}
+}
+function fsNativeRestore() {
+  const v = fsNativeVideo; fsNativeVideo = null;
+  clearTimeout(fsNativeGuard); fsNativeGuard = 0;
+  if (v) { try { v.style.filter = ''; } catch (e) {} }
+  if (screen.orientation && screen.orientation.unlock) { try { screen.orientation.unlock(); } catch (e) {} }
+  landscapeLocked = false;
+  updateControls();
+}
+async function enterFsNative() {
+  const v = byId('vgrid').querySelector('video');
+  if (!v) { await enterFsMobile(); return; } // 还没有可全屏的视频时退回自定义层
+  fsNativeVideo = v;
+  fsNativePrepare(v);
+  let started = false;
+  const mark = () => {
+    started = true; clearTimeout(fsNativeGuard); fsNativeGuard = 0;
+    tryLockLandscape(); // Android 全屏下可锁横屏; iOS 不支持则忽略, 由系统控制
+  };
+  v.addEventListener('webkitbeginfullscreen', mark, { once: true });
+  let attempted = false;
+  if (typeof v.webkitEnterFullscreen === 'function') {
+    v.addEventListener('webkitendfullscreen', fsNativeRestore, { once: true });
+    try { v.webkitEnterFullscreen(); attempted = true; } catch (e) {}
+  }
+  if (!attempted && v.requestFullscreen) { try { await v.requestFullscreen(); } catch (e) {} }
+  // 原生全屏 900ms 内没起来就退回自定义控件层 (iOS 上偶尔会被系统静默拒绝)
+  fsNativeGuard = setTimeout(() => {
+    fsNativeGuard = 0;
+    if (started || document.fullscreenElement === v) return;
+    fsNativeRestore();
+    enterFsMobile();
+  }, 900);
+}
 function isFsMobile() { return byId('player').classList.contains('fs-mobile'); }
 let fsTouch = null, fsToastTimer = 0;
 function fsToast(msg) {
@@ -8657,7 +8704,7 @@ async function exitFsMobile() {
   syncForcedLandscape();
   layoutPlayer();
 }
-async function toggleFsMobile() { if (isFsMobile()) await exitFsMobile(); else await enterFsMobile(); }
+async function toggleFsMobile() { if (isFsMobile()) { await exitFsMobile(); return; } await enterFsNative(); }
 /* 全屏内手势: 上下滑动退出, 左右滑动调节进度 */
 function fsOnPointerDown(e) {
   if (!isFsMobile()) return;
@@ -8748,18 +8795,16 @@ function wireFsControls() {
 }
 wireFsControls();
 let pictureHoldTimer = 0, pictureHolding = false, picturePrevPlaying = false, suppressPictureClick = false;
-let pictureRewindTimer = 0;
-/* 长按已触发后的速率调节: pictureHoldDir 1=快进 -1=快退, pictureHoldRate 为当前速率大小。
-   快进直接改 playbackRate; 快退由回跳定时器读取 pictureHoldRate 实现调速。 */
-let pictureHoldDir = 0, pictureHoldRate = 0;
-let holdHalfCenterX = 0, rateSlideBase = 0, lastFlashRate = 0;
-const RATE_POS_DEADZONE = 10;        // 半屏中心附近 ±px 保持基准速率, 避免抖动
-const RATE_POS_PX_PER_OCTAVE = 60;   // 每向外移动多少像素速率 ×2, 向内 ÷2
+/* 长按已触发后的速率调节: 长按一律快进, 速率随手指横向位置变化——
+   越靠近画面左右边缘越快, 越靠近画面中线越接近基准倍率。直接改 playbackRate。 */
+let pictureHoldRate = 0;
+let holdCenterX = 0, rateSlideBase = 0, lastFlashRate = 0;
+const RATE_POS_DEADZONE = 10;        // 画面中线附近 ±px 保持基准速率, 避免抖动
+const RATE_POS_PX_PER_OCTAVE = 60;   // 每远离中线多少像素速率 ×2
 function releasePictureSpeed() {
   clearTimeout(pictureHoldTimer); pictureHoldTimer = 0;
-  clearInterval(pictureRewindTimer); pictureRewindTimer = 0;
   const vg = byId('vgrid'); if (vg) vg.style.touchAction = ''; // 恢复原生滚动
-  pictureHoldDir = 0; pictureHoldRate = 0; holdHalfCenterX = 0; rateSlideBase = 0; lastFlashRate = 0;
+  pictureHoldRate = 0; holdCenterX = 0; rateSlideBase = 0; lastFlashRate = 0;
   if (!pictureHolding) return;
   pictureHolding = false; suppressPictureClick = true;
   rateOverride = 0;
@@ -8770,9 +8815,8 @@ function releasePictureSpeed() {
   flashPlayer(baseRate + '×');
 }
 /* 长按已触发后: 速率由手指当前横向位置决定 (不再是位移量)。
-   左半屏以左半屏中心为基准: 越靠左 (向外侧) 快退越快, 越靠右 (向屏幕中心) 越慢;
-   右半屏以右半屏中心为基准: 越靠右 (向外侧) 快进越快, 越靠左 (向屏幕中心) 越慢。
-   半屏中心处 = 基准倍率 holdRate(); 每向外 RATE_POS_PX_PER_OCTAVE 像素 ×2, 向内 ÷2, 钳制 0.5~16×。
+   以画面中线为基准: 越靠左或越靠右 (远离中线) 快进越快, 靠近中线越接近基准倍率;
+   每远离中线 RATE_POS_PX_PER_OCTAVE 像素 ×2, 钳制 0.5~16×。
    与"上下滑动翻页"的隔离: 未长按时 #vgrid 是 touch-action:pan-y, 纵向滑动走浏览器原生页面滚动;
    长按已触发后才把 touch-action 置 none 独占手势用于调速, 松手恢复 pan-y, 两者互不重叠。
    长按已触发后缩放平移让位: pointermove 各分支都用 pictureHolding 守卫, 不会同时平移。 */
@@ -8780,31 +8824,31 @@ function showHoldRate(r) {
   const shown = Math.round(r * 10) / 10;
   if (shown === lastFlashRate) return;
   lastFlashRate = shown;
-  flashPlayer((Number.isInteger(shown) ? shown : shown.toFixed(1)) + '× ' + (pictureHoldDir > 0 ? '快进' : '快退'));
+  flashPlayer((Number.isInteger(shown) ? shown : shown.toFixed(1)) + '× 快进');
 }
 function applyHoldRate(r) {
   pictureHoldRate = r;
   rateOverride = r;
-  if (pictureHoldDir > 0) applyRate(r); // 快退: 回跳定时器读取 pictureHoldRate, 无需重设
+  applyRate(r);
   showHoldRate(r);
 }
 function adjustHoldRate(cx) {
-  // outward > 0 指向半屏外侧 (左半屏向左 / 右半屏向右), < 0 指向屏幕中心
-  const outward = pictureHoldDir > 0 ? (cx - holdHalfCenterX) : (holdHalfCenterX - cx);
+  // outward = 手指距画面中线的横向距离, 越大越快 (左右两侧对称)
+  const outward = Math.abs(cx - holdCenterX);
   let r;
-  if (Math.abs(outward) < RATE_POS_DEADZONE) {
+  if (outward < RATE_POS_DEADZONE) {
     r = rateSlideBase;
   } else {
-    const steps = (Math.abs(outward) - RATE_POS_DEADZONE) / RATE_POS_PX_PER_OCTAVE;
-    r = Math.max(0.5, Math.min(16, rateSlideBase * Math.pow(2, (outward > 0 ? 1 : -1) * steps)));
+    const steps = (outward - RATE_POS_DEADZONE) / RATE_POS_PX_PER_OCTAVE;
+    r = Math.max(0.5, Math.min(16, rateSlideBase * Math.pow(2, steps)));
   }
   if (Math.abs(r - pictureHoldRate) > 0.001) applyHoldRate(r);
 }
 let pictureHoldStartX = 0, pictureHoldStartY = 0;
-/* 画面支持鼠标与触屏: 单击播放/暂停; 左半屏长按快退, 右半屏长按快进 (含两侧边缘)。
-   倍率跟随右下方播放速率 (1× 时默认 3×)。
-   两侧边缘: 单击不触发播放/暂停 (留给页面滚动), 但长按仍可快进/快退;
-   按下后一旦手指明显移动 (滚动/拖动), 取消长按并抑制点击, 避免误触快进/快退或播放/暂停。 */
+/* 画面支持鼠标与触屏: 单击播放/暂停; 左右半屏长按都进入快进 (含两侧边缘)。
+   倍率跟随右下方播放速率 (1× 时默认 3×), 长按后左右滑动还能临时加快/减慢。
+   两侧边缘: 单击不触发播放/暂停 (留给页面滚动), 但长按仍可快进;
+   按下后一旦手指明显移动 (滚动/拖动), 取消长按并抑制点击, 避免误触快进或播放/暂停。 */
 byId('vgrid').addEventListener('pointerdown', event => {
   if (isFsMobile()) return; // 全屏内手势由 fsOnPointer* 接管 (上下退出 / 左右调进度)
   if (event.button !== 0 || event.target.closest('button') || !curClips.length) return;
@@ -8813,37 +8857,23 @@ byId('vgrid').addEventListener('pointerdown', event => {
   pictureHoldStartY = event.clientY;
   const rect = byId('vgrid').getBoundingClientRect();
   const edge = Math.max(40, Math.min(64, rect.width * 0.14));
-  // 两侧边缘: 点击不触发播放/暂停 (留给上下滚动), 但长按仍可快进/快退
+  // 两侧边缘: 点击不触发播放/暂停 (留给上下滚动), 但长按仍可快进
   if (event.clientX < rect.left + edge || event.clientX > rect.right - edge) {
     suppressPictureClick = true;
   }
-  const dir = (event.clientX - rect.left) < rect.width / 2 ? -1 : 1;
   clearTimeout(pictureHoldTimer);
   pictureHoldTimer = setTimeout(() => {
     pictureHoldTimer = 0;
     pictureHolding = true;
     picturePrevPlaying = wantedPlay && !atEnd;
-    pictureHoldDir = dir;
     const rate = holdRate();
     pictureHoldRate = rate;
     rateSlideBase = rate;
-    holdHalfCenterX = rect.left + (dir > 0 ? rect.width * 0.75 : rect.width * 0.25);
-    byId('vgrid').style.touchAction = 'none'; // 长按期间屏蔽原生滚动, 上下左右滑动都能调速
+    holdCenterX = rect.left + rect.width / 2;
+    byId('vgrid').style.touchAction = 'none'; // 长按期间屏蔽原生滚动, 左右滑动可调速
     rateOverride = rate;
-    if (dir > 0) {
-      if (!picturePrevPlaying) playAll();
-      applyRate(rate);
-    } else {
-      // 浏览器不支持倒放, 快退用按倍率周期性回跳实现; 速率随滑动调节 (读 pictureHoldRate)
-      pauseAll();
-      let last = 0;
-      pictureRewindTimer = setInterval(() => {
-        const now = performance.now();
-        const dt = last ? Math.min(1, (now - last) / 1000) : 0.25;
-        last = now;
-        seekRelative(-pictureHoldRate * dt);
-      }, 250);
-    }
+    if (!picturePrevPlaying) playAll();
+    applyRate(rate);
     showHoldRate(rate);
   }, 450);
 });
