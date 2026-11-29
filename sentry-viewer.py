@@ -541,7 +541,7 @@ SOCK_TIMEOUT = 30               # 单连接读写超时秒数, 防慢连接长�
 # 升级方式: 从 GitHub 仓库拉 version.json (清单) 比对版本号, 再下 sentry-viewer.py 覆盖本机文件并重启。
 # 国内直连 raw.githubusercontent 与 fastly/testingcf.jsdelivr 会被 RST 或 TLS 干扰 (实测 1 秒内断开),
 # 下面这几个是逐个实测能通的 (数字为实测耗时); 全部并发竞速, 任一可用即可, 抖动时互相补位。
-APP_VERSION = "2026.11.29.026"
+APP_VERSION = "2026.11.29.027"
 VIEWER_BUILD = APP_VERSION
 OTA_REPOS = ["jiaoting/tesla-sentry-f50"]   # 仅保留作者仓库, 分支仍可选择
 OTA_DEFAULT_REPO = OTA_REPOS[0]
@@ -3807,18 +3807,38 @@ body.settings-open { overflow:hidden; }
 .player.fs-mobile .vwrap { position:fixed; inset:0; max-width:none; width:100%; height:100%; border-radius:0; z-index:5; }
 .player.fs-mobile .vgrid { width:100%; height:100%; }
 .player.fs-mobile .vcell video { object-fit:contain; }
-.player.fs-inline .vcell video { object-fit:contain; }
-/* iOS 页面内全屏: 画面 + 所有控件默认塞进一屏, 不滚动; 隐藏次要面板给画面/控件腾空间 */
+.player.fs-inline .vcell video { object-fit:contain; } /* 视频自动缩放, 完全展示不裁切 */
+/* iOS 页面内全屏 027: 页面可竖向翻页滚动; 控件一行紧凑排列给画面留更多空间;
+   驾驶信息可折叠/详情可展开; 片段详情在底部默认折叠, 滚动翻页查看。 */
 .player.fs-inline .ptop { display:none !important; }
-.player.fs-inline .pscroll { display:flex; flex-direction:column; overflow:hidden; height:100%; gap:6px; padding:4px 8px max(6px,env(safe-area-inset-bottom)); }
+.player.fs-inline .pscroll { overflow-y:auto; height:100%; gap:5px; padding:4px 8px max(8px,env(safe-area-inset-bottom)); -webkit-overflow-scrolling:touch; scrollbar-width:none; }
+.player.fs-inline .pscroll::-webkit-scrollbar { display:none; }
 .player.fs-inline .pscroll > * { min-width:0; max-width:100%; }
-.player.fs-inline .video-toolbar { flex:0 0 auto; }
-.player.fs-inline .video-toolbar .telmore { display:none !important; }
-.player.fs-inline .vwrap { flex:1 1 auto; min-height:0; display:flex; max-width:none; width:100%; border-radius:0; }
-.player.fs-inline .vgrid { flex:1 1 auto; min-height:0; width:100%; }
-.player.fs-inline .transport { flex:0 0 auto; }
-.player.fs-inline .transport .playback-help { display:none !important; }
-.player.fs-inline .infocard { display:none !important; }
+/* 视频区: 宽度撑满, 高度由 layoutPlayer 按比例算, object-fit:contain 保证完全展示 */
+.player.fs-inline .vwrap { flex:0 0 auto; max-width:none; width:100%; border-radius:0; }
+.player.fs-inline .vgrid { width:100%; }
+/* 驾驶信息条: 允许折叠; 详情 (telmore) 可展开并换行到下一行 (覆盖 force-landscape 的 nowrap) */
+.player.fs-inline .video-toolbar { padding:0; }
+.player.fs-inline .telhud { flex-wrap:wrap !important; overflow-x:visible !important; }
+.player.fs-inline .telmore.open { display:block !important; }
+/* 控制条一行紧凑: 左 快捷键 / 中 播放控制 / 右 其他控制; 缩小按钮高度, 不换行以多显示画面 */
+.player.fs-inline .transport { padding:0; display:flex; flex-direction:column; gap:2px; }
+.player.fs-inline .transport .clockline { margin:0; padding:0; }
+.player.fs-inline .transport .clockline output { font-size:13px; }
+.player.fs-inline .transport .timeline { height:26px; }
+.player.fs-inline .transport .playback-help { display:flex !important; flex-direction:row; flex-wrap:wrap; align-items:center; justify-content:flex-start; gap:2px 8px; margin:0; padding:0; font-size:9px; line-height:1.3; color:var(--muted); max-height:none; }
+.player.fs-inline .transport .playback-help kbd { font-size:8.5px; padding:1px 4px; }
+.player.fs-inline .playtools { display:flex !important; flex-direction:row; flex-wrap:nowrap; align-items:center; justify-content:space-between; gap:5px; grid-template-columns:none; }
+.player.fs-inline .playtools .shuttle { display:flex; flex-direction:row; align-items:center; gap:3px; }
+.player.fs-inline .playtools .viewtools { display:flex; flex-direction:row; align-items:center; gap:3px; margin:0; }
+.player.fs-inline .playtools button { min-height:30px; height:30px; padding:0 7px; font-size:11.5px; }
+.player.fs-inline .shuttle #ppbtn { width:32px; height:30px; }
+.player.fs-inline .viewtools #shotbtn, .player.fs-inline .viewtools #bbtn { width:30px; min-width:30px; padding:0; }
+.player.fs-inline .viewtools #shotbtn .ic, .player.fs-inline .viewtools #bbtn .ic { width:15px; height:15px; }
+.player.fs-inline #screenbtn { width:30px; height:30px; min-height:30px; }
+.player.fs-inline #screenbtn svg { width:16px; height:16px; }
+/* 片段详情在页面底部, 默认折叠 (仅显示折叠按钮), 滚动翻页查看 */
+.player.fs-inline .infocard { display:block !important; margin:4px 0 0; padding:8px 10px; }
 /* 顶部: 行车信息半透明叠加在画面上方, 复用网页端 telhud (含详情/折叠按钮) */
 .player.fs-mobile .video-toolbar { position:absolute; top:0; left:0; right:0; z-index:6; justify-content:center; padding:6px 54px 6px 8px; background:linear-gradient(to bottom, rgba(0,0,0,.5), rgba(0,0,0,0)); pointer-events:none; }
 .player.fs-mobile .video-toolbar > * { pointer-events:auto; }
@@ -9111,7 +9131,7 @@ byId('vgrid').addEventListener('pointerdown', event => {
   const rotated = fsInline && byId('player').classList.contains('force-landscape');
   pictureHoldStartX = rotated ? event.clientY : event.clientX;
   pictureHoldStartY = event.clientY;
-  if (fsInline) fsPic = { x: event.clientX, y: event.clientY, axis: null, mode: null, bright: Number(vbright) };
+  if (fsInline) fsPic = { x: event.clientX, y: event.clientY, lx: event.clientX, ly: event.clientY, axis: null };
   const rect = byId('vgrid').getBoundingClientRect();
   const edge = Math.max(40, Math.min(64, rect.width * 0.14));
   // 两侧边缘: 点击不触发播放/暂停 (留给上下滚动), 但长按仍可快进
@@ -9143,24 +9163,30 @@ byId('vgrid').addEventListener('pointermove', event => {
   const rotated = fsInline && byId('player').classList.contains('force-landscape');
   const localX = rotated ? event.clientY : event.clientX;
   if (fsInline) {
+    // 双指捏合 / 放大后平移归 fsPinch, 这里不抢
+    if (fsPinch && (fsPinch.scale > 1.001 || fsPinch.pts.size > 1)) return;
     if (pictureHolding) { adjustHoldRate(localX); event.preventDefault(); return; }
     if (fsPic) {
-      // 本地坐标位移: 屏幕 Y = 本地 X, 屏幕 -X = 本地 Y
-      const ldx = rotated ? (event.clientY - fsPic.y) : (event.clientX - fsPic.x);
-      const ldy = rotated ? -(event.clientX - fsPic.x) : (event.clientY - fsPic.y);
+      // 屏幕坐标位移判轴向 (上下翻页用屏幕空间更直观); 锁定轴向避免误触
+      const sdx = event.clientX - fsPic.x;
+      const sdy = event.clientY - fsPic.y;
       if (!fsPic.axis) {
-        if (Math.hypot(ldx, ldy) < 8) return;
-        fsPic.axis = Math.abs(ldy) > Math.abs(ldx) ? 'v' : 'h';
+        if (Math.hypot(sdx, sdy) < 8) return;
+        fsPic.axis = Math.abs(sdy) > Math.abs(sdx) ? 'v' : 'h';
         clearTimeout(pictureHoldTimer); pictureHoldTimer = 0; // 已拖动, 取消长按
-        fsPic.mode = (fsPic.axis === 'v') ? 'brightness' : 'locked';
+        fsPic.lx = event.clientX; fsPic.ly = event.clientY;
         suppressPictureClick = true;
       }
-      if (fsPic.mode === 'brightness') {
-        const g = byId('vgrid');
-        const sens = 3 / Math.max(120, g ? g.clientHeight : 300);
-        setBright(fsPic.bright - ldy * sens); // 本地向上 (-Y) 增亮, 向下减亮
+      if (fsPic.axis === 'v') {
+        // 竖向滑动 = 翻页滚动 .pscroll; 旋转 90° 时本地滚动轴 (Y) = -屏幕 X, 需换算
+        const ps = byId('pscroll');
+        if (ps) {
+          const delta = rotated ? -(event.clientX - fsPic.lx) : -(event.clientY - fsPic.ly);
+          ps.scrollTop += delta;
+        }
       }
-      event.preventDefault(); // 纵向调亮度 / 横向锁定, 都不让页面滚动或触发别的手势
+      fsPic.lx = event.clientX; fsPic.ly = event.clientY;
+      event.preventDefault(); // 独占手势, 不让浏览器滚动/缩放干扰
       return;
     }
   }
