@@ -541,7 +541,7 @@ SOCK_TIMEOUT = 30               # 单连接读写超时秒数, 防慢连接长�
 # 升级方式: 从 GitHub 仓库拉 version.json (清单) 比对版本号, 再下 sentry-viewer.py 覆盖本机文件并重启。
 # 国内直连 raw.githubusercontent 与 fastly/testingcf.jsdelivr 会被 RST 或 TLS 干扰 (实测 1 秒内断开),
 # 下面这几个是逐个实测能通的 (数字为实测耗时); 全部并发竞速, 任一可用即可, 抖动时互相补位。
-APP_VERSION = "2026.11.29.015"
+APP_VERSION = "2026.11.29.016"
 VIEWER_BUILD = APP_VERSION
 OTA_REPOS = ["jiaoting/tesla-sentry-f50"]   # 仅保留作者仓库, 分支仍可选择
 OTA_DEFAULT_REPO = OTA_REPOS[0]
@@ -8547,6 +8547,9 @@ byId('seek').onchange = function() {
 };
 byId('seek').onblur = finishSeek;
 document.addEventListener('fullscreenchange', () => {
+  const fe = document.fullscreenElement;
+  // 进入全屏时尝试锁横屏 (Android 系统播放器 requestFullscreen 走这里; iOS webkit 方式不触发此事件)
+  if (fe) tryLockLandscape();
   syncForcedLandscape();
   // 系统播放器 (video 原生全屏) 退出后清理进入前加的亮度滤镜
   if (fsNativeVideo && document.fullscreenElement !== fsNativeVideo) fsNativeRestore();
@@ -8555,6 +8558,8 @@ document.addEventListener('fullscreenchange', () => {
 });
 let landscapeLocked = false;
 async function tryLockLandscape() {
+  // 只在触屏设备尝试; 桌面端 screen.orientation.lock 可能会锁显示器方向, 不执行
+  if (!matchMedia('(pointer:coarse)').matches) { landscapeLocked = false; return false; }
   try {
     if (screen.orientation && screen.orientation.lock) {
       await screen.orientation.lock('landscape');
