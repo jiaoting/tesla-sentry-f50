@@ -541,7 +541,7 @@ SOCK_TIMEOUT = 30               # 单连接读写超时秒数, 防慢连接长�
 # 升级方式: 从 GitHub 仓库拉 version.json (清单) 比对版本号, 再下 sentry-viewer.py 覆盖本机文件并重启。
 # 国内直连 raw.githubusercontent 与 fastly/testingcf.jsdelivr 会被 RST 或 TLS 干扰 (实测 1 秒内断开),
 # 下面这几个是逐个实测能通的 (数字为实测耗时); 全部并发竞速, 任一可用即可, 抖动时互相补位。
-APP_VERSION = "2026.11.29.020"
+APP_VERSION = "2026.11.29.021"
 VIEWER_BUILD = APP_VERSION
 OTA_REPOS = ["jiaoting/tesla-sentry-f50"]   # 仅保留作者仓库, 分支仍可选择
 OTA_DEFAULT_REPO = OTA_REPOS[0]
@@ -8635,12 +8635,105 @@ byId('screenbtn').onclick = togglePlayerFullscreen;
    若原生全屏不可用或迟迟没起来 (iOS 上视频未就绪时常见的静默失败), 退回下面的自定义控件全屏层,
    保证「点全屏」一定能进去; 自定义层内: 顶部半透明行车信息 + 右上角隐藏/共享 +
    底部 播放/进度/亮度/速率/退出, 上下滑动退出, 左右滑动调进度。 */
+/* 移动端系统播放器全屏: 捏合缩放 + 单指平移。
+   Android 系统播放器原生全屏支持捏合放大但放大后无法拖动平移, 这里用 CSS transform 接管缩放/平移
+   (transform-origin 居中, 以捏合中点为缩放中心, 平移钳制避免露黑边), 并设 touch-action:none 抑制
+   浏览器默认捏合, 避免双重缩放。双击可重置。仅在 <video> 系统播放器全屏 (enterFsNative) 启用;
+   自定义全屏层 (fs-mobile) 不启用以免与既有手势冲突。iOS 原生全屏由系统接管、DOM 收不到触摸事件,
+   此模块自然不生效 (iOS 系统播放器本身也无捏合放大)。 */
+let fsPinch = null;
+function fsPinchDetach() {
+  const st = fsPinch; if (!st) return; fsPinch = null;
+  const v = st.v; if (!v) return;
+  v.removeEventListener('pointerdown', st._d);
+  v.removeEventListener('pointermove', st._m);
+  v.removeEventListener('pointerup', st._u);
+  v.removeEventListener('pointercancel', st._c);
+  try { v.style.touchAction = ''; v.style.transform = ''; v.style.transformOrigin = ''; } catch (e) {}
+}
+function fsPinchAttach() {
+  const v = fsNativeVideo; if (!v) return;
+  fsPinchDetach();
+  const st = { v, scale: 1, tx: 0, ty: 0, pts: new Map(), mode: null,
+    sDist: 0, sScale: 1, sTx: 0, sTy: 0, lastX: 0, lastY: 0, lastTap: 0 };
+  const apply = () => {
+    v.style.transformOrigin = '50% 50%';
+    v.style.transform = st.scale > 1.001
+      ? 'translate(' + st.tx.toFixed(1) + 'px,' + st.ty.toFixed(1) + 'px) scale(' + st.scale.toFixed(3) + ')' : '';
+  };
+  const clamp = () => {
+    const w = v.clientWidth || 1, h = v.clientHeight || 1;
+    const mx = (st.scale - 1) * w / 2, my = (st.scale - 1) * h / 2;
+    st.tx = Math.max(-mx, Math.min(mx, st.tx));
+    st.ty = Math.max(-my, Math.min(my, st.ty));
+  };
+  const onDown = (e) => {
+    if (e.target !== v) return;
+    st.pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    try { v.setPointerCapture(e.pointerId); } catch (err) {}
+    if (st.pts.size === 2) {
+      const [a, b] = [...st.pts.values()];
+      st.sDist = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+      st.sScale = st.scale; st.sTx = st.tx; st.sTy = st.ty;
+      st.mode = 'pinch';
+    } else if (st.pts.size === 1 && st.scale > 1.001) {
+      st.mode = 'pan'; st.lastX = e.clientX; st.lastY = e.clientY;
+    }
+  };
+  const onMove = (e) => {
+    if (!st.pts.has(e.pointerId)) return;
+    st.pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (st.mode === 'pinch' && st.pts.size === 2) {
+      e.preventDefault();
+      const [a, b] = [...st.pts.values()];
+      const dist = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+      const ns = Math.max(1, Math.min(4, st.sScale * dist / st.sDist));
+      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+      const cx = v.clientWidth / 2, cy = v.clientHeight / 2;
+      // 保持捏合中点下的内容点不动: t_new = mid - c - ((mid - c - t_start) / sScale) * ns
+      st.scale = ns;
+      st.tx = mx - cx - ((mx - cx - st.sTx) * (ns / st.sScale));
+      st.ty = my - cy - ((my - cy - st.sTy) * (ns / st.sScale));
+      clamp(); apply();
+    } else if (st.mode === 'pan' && st.pts.size === 1) {
+      e.preventDefault();
+      st.tx += e.clientX - st.lastX;
+      st.ty += e.clientY - st.lastY;
+      st.lastX = e.clientX; st.lastY = e.clientY;
+      clamp(); apply();
+    }
+  };
+  const onUp = (e) => {
+    st.pts.delete(e.pointerId);
+    if (st.pts.size === 0) {
+      const gest = st.mode; st.mode = null;
+      if (!gest) {
+        const now = Date.now();
+        if (st.scale > 1.001 && now - st.lastTap < 300) { st.scale = 1; st.tx = 0; st.ty = 0; apply(); }
+        st.lastTap = now;
+      }
+    } else if (st.pts.size === 1 && st.mode === 'pinch') {
+      st.mode = 'pan';
+      const p = [...st.pts.values()][0];
+      st.lastX = p.x; st.lastY = p.y;
+    }
+  };
+  const onCancel = (e) => { st.pts.delete(e.pointerId); if (st.pts.size === 0) st.mode = null; };
+  st._d = onDown; st._m = onMove; st._u = onUp; st._c = onCancel;
+  v.addEventListener('pointerdown', onDown);
+  v.addEventListener('pointermove', onMove, { passive: false });
+  v.addEventListener('pointerup', onUp);
+  v.addEventListener('pointercancel', onCancel);
+  try { v.style.touchAction = 'none'; } catch (err) {}
+  fsPinch = st;
+}
 let fsNativeVideo = null, fsNativeGuard = 0;
 function fsNativePrepare(v) {
   try { v.playbackRate = baseRate; } catch (e) {}
   try { v.style.filter = vbright === 1 ? '' : 'brightness(' + vbright + ')'; } catch (e) {}
 }
 function fsNativeRestore() {
+  fsPinchDetach();
   const v = fsNativeVideo; fsNativeVideo = null;
   clearTimeout(fsNativeGuard); fsNativeGuard = 0;
   if (v) { try { v.style.filter = ''; } catch (e) {} }
@@ -8653,6 +8746,7 @@ async function enterFsNative() {
   if (!v) { await enterFsMobile(); return; } // 还没有可全屏的视频时退回自定义层
   fsNativeVideo = v;
   fsNativePrepare(v);
+  fsPinchAttach(); // 挂上捏合缩放/平移; 若原生全屏没起来, fsNativeRestore 会卸载
   let started = false;
   const mark = () => {
     started = true; clearTimeout(fsNativeGuard); fsNativeGuard = 0;
