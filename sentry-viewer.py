@@ -541,7 +541,7 @@ SOCK_TIMEOUT = 30               # 单连接读写超时秒数, 防慢连接长�
 # 升级方式: 从 GitHub 仓库拉 version.json (清单) 比对版本号, 再下 sentry-viewer.py 覆盖本机文件并重启。
 # 国内直连 raw.githubusercontent 与 fastly/testingcf.jsdelivr 会被 RST 或 TLS 干扰 (实测 1 秒内断开),
 # 下面这几个是逐个实测能通的 (数字为实测耗时); 全部并发竞速, 任一可用即可, 抖动时互相补位。
-APP_VERSION = "2026.11.29.011"
+APP_VERSION = "2026.11.29.012"
 VIEWER_BUILD = APP_VERSION
 OTA_REPOS = ["jiaoting/tesla-sentry-f50"]   # 仅保留作者仓库, 分支仍可选择
 OTA_DEFAULT_REPO = OTA_REPOS[0]
@@ -2303,7 +2303,7 @@ SPONSOR_BYTES = {k: base64.b64decode(v.split(",", 1)[1]) for k, v in SPONSOR_IMG
 
 HTML = r"""<!DOCTYPE html>
 <html lang="zh"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>__TITLE__</title>
 <style id="base">
 :root {
@@ -2736,6 +2736,17 @@ body.watching { overscroll-behavior:none; }
 .vcell .cload { position:absolute; left:0; top:0; right:0; bottom:0; display:flex; align-items:center; justify-content:center; gap:7px; font-size:12.5px; color:#c6cdd4; background:rgba(10,13,18,.6); pointer-events:none; }
 .vcell .cload.err { color:#ff6b66; }
 .vcell .cload .spin { width:14px; height:14px; border:2px solid #3a4450; border-top-color:#10b981; border-radius:50%; animation:cspin .8s linear infinite; }
+/* 单路播放放大: 右上角返回按钮 + 70% 透明缩略图 (显示可视区域, 点击定位) */
+.vcell video { transform-origin:50% 50%; will-change:transform; }
+.vcell.zoomed video { cursor:grab; }
+.vcell.zooming video { cursor:grabbing; }
+.vcell .czoom-tools { position:absolute; top:8px; right:8px; z-index:3; display:flex; flex-direction:column; align-items:flex-end; gap:6px; }
+.vcell .czoom-reset { width:26px; height:26px; padding:0; border-radius:6px; border:1px solid rgba(255,255,255,.28); background:rgba(20,24,29,.78); color:#e8eef4; display:flex; align-items:center; justify-content:center; cursor:pointer; }
+.vcell .czoom-reset svg { width:16px; height:16px; }
+.vcell .czoom-map { position:relative; width:132px; height:74px; border-radius:6px; overflow:hidden; border:1px solid rgba(255,255,255,.24); background:#000; cursor:crosshair; opacity:.7; }
+.vcell .czoom-map canvas { width:100%; height:100%; display:block; }
+.vcell .czoom-map .czoom-vp { position:absolute; border:1.5px solid #5799cf; box-shadow:0 0 0 9999px rgba(0,0,0,.32); pointer-events:none; }
+@media (max-width:999px){ .vcell .czoom-tools { top:6px; right:6px; } .vcell .czoom-map { width:104px; height:58px; } }
 @keyframes cspin { to { transform:rotate(360deg); } }
 .infocard { background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:14px 16px 10px; max-width:980px; width:100%; margin:0 auto; box-shadow:var(--shadow); }
 .ic-top { display:flex; align-items:center; gap:10px; }
@@ -3284,7 +3295,7 @@ body.watching { overflow:hidden; }
 #trigger-marker:hover { filter:brightness(1.08); }
 .timeline-row { display:flex; align-items:flex-start; gap:14px; }
 .playback-help { display:flex; flex-direction:column; justify-content:center; gap:1px;
-  max-height:32px; overflow:hidden; color:var(--muted); font-size:10.5px; line-height:1.35; }
+  max-height:48px; overflow:hidden; color:var(--muted); font-size:10.5px; line-height:1.3; }
 /* 每条功能说明都不换行, 整体高度不超过右侧画质/速率条; 过窄的行可横向滑动 */
 .playback-help .ph-line { display:flex; align-items:center; gap:6px; white-space:nowrap; overflow-x:auto; scrollbar-width:none; }
 .playback-help .ph-line::-webkit-scrollbar { display:none; }
@@ -4128,7 +4139,7 @@ body.settings-open { overflow:hidden; }
       <div class="clockline"><span id="track-start"></span><output id="ptime">--:--:--</output><span id="track-end"></span></div>
       <div class="timeline-row"><div class="timeline"><div id="track-bands" aria-hidden="true"></div><div id="track-buffer" aria-hidden="true"></div><input type="range" id="seek" min="0" max="1" step="0.05" value="0" aria-label="录像时间"><output id="seek-hover" hidden></output><button id="trigger-marker" hidden>触发时刻</button></div></div>
       <div class="playtools">
-        <div class="playback-help"><div class="ph-line"><span class="ph-kb-t">画面</span><span class="ph-key">单击播放/暂停</span><span class="ph-key">右半屏长按<span class="ph-hold-rate">3</span>×快进</span><span class="ph-key">左半屏长按<span class="ph-hold-rate">3</span>×快退</span><span class="ph-key">上下左右滑动临时改变速率</span></div><div class="ph-line"><span class="ph-kb-t">键盘</span><span class="ph-key">空格播放/暂停</span><span class="ph-key">长按<span class="ph-hold-rate">3</span>×快进</span><span class="ph-key">←→1s</span><span class="ph-key">↑↓10s</span></div></div>
+        <div class="playback-help"><div class="ph-line"><span class="ph-kb-t">画面</span><span class="ph-key">单击播放/暂停</span><span class="ph-key">左/右半屏长按<span class="ph-hold-rate">3</span>×快退/快进</span><span class="ph-key">长按后拖动可临时改变速率</span></div><div class="ph-line"><span class="ph-kb-t">鼠标</span><span class="ph-key">右键单/双击 放大/缩小</span><span class="ph-key">按住右键拖动查看</span><span class="ph-key">全览右键/双击进入摄像头</span></div><div class="ph-line"><span class="ph-kb-t">键盘</span><span class="ph-key">空格播放/暂停</span><span class="ph-key">长按<span class="ph-hold-rate">3</span>×快进</span><span class="ph-key">←→1s</span><span class="ph-key">↑↓10s</span></div></div>
         <div class="shuttle"><button id="skip-back" aria-label="回退十秒">−10s</button><button id="skip-back-one" aria-label="回退一秒">−1s</button><button id="ppbtn" aria-label="播放"><svg class="ic" aria-hidden="true" focusable="false"><use id="ppicon" href="#i-play"/></svg></button><button id="skip-next-one" aria-label="前进一秒">+1s</button><button id="skip-next" aria-label="前进十秒">+10s</button></div>
         <div class="viewtools"><button id="record-lock" disabled onclick="manageRecording('lock')" aria-pressed="false" title="锁定"><svg class="ic"><use href="#i-lock"/></svg><span>锁定</span></button><button id="record-delete" class="delbtn" disabled onclick="manageRecording('delete')" title="删除"><svg class="ic"><use href="#i-trash"/></svg><span>删除</span></button><button class="pdl" onclick="openExport()" title="导出"><svg class="ic"><use href="#i-download"/></svg></button><div class="qsel" id="bsel"><button class="qbtn" id="bbtn" title="画面亮度 1–4×" aria-label="画面亮度" aria-expanded="false" onclick="toggleBright(event)"><svg class="ic"><use href="#i-sun"/></svg></button><div class="bpop" id="bpop" onclick="event.stopPropagation()"><output id="bval">1.0×</output><div class="bslider"><input type="range" id="brange" min="1" max="4" step="0.1" value="1" aria-label="画面亮度" oninput="onBrightInput(this.value)" onchange="flashBright()"></div><button type="button" class="breset" onclick="setBright(1)">复位</button></div></div><button id="shotbtn" title="截屏下载" aria-label="截屏下载" onclick="captureFrame()"><svg class="ic"><use href="#i-camera"/></svg></button><div class="qsel" id="qsel"></div><select id="spdsel" aria-label="播放速度" title="播放速度" onchange="setSpeed(Number(this.value))"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="3">3×</option><option value="4">4×</option><option value="8">8×</option><option value="16">16×</option></select><button id="screenbtn" aria-label="全屏" title="全屏"><svg class="ic" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/></svg></button></div>
       </div>
@@ -5931,6 +5942,7 @@ function layoutPlayer() {
   grid.style.gridTemplateColumns = 'repeat(' + cols + ', minmax(0,1fr))';
   grid.style.gridAutoRows = Math.max(1, Math.min(width / cols * ratio, limit / rows)) + 'px';
   layoutTelhud();
+  applyCamZoom();  // 单路放大状态在重新布局/换片段后保持一致
 }
 
 function toggleLibrary(show) {
@@ -6439,7 +6451,7 @@ async function prepareNext() {
   const videos = activeVideos().filter(v => !v.ended && v.readyState >= 1);
   const lead = videos.length ? Math.min(...videos.map(bufferAhead)) : 0;
   const remaining = Math.max(0, currentClip().length - clipOffset);
-  const need = parts ? Math.max(25, previewLeadForQuality() * baseRate + 8)
+  const need = parts ? Math.max(40, previewLeadForQuality() * baseRate + 8)
                      : Math.max(6, baseRate * 2 + 2);
   if (parts) {
     // 分片转码只在快到片尾时预读下一段, 避免实时滚动记录持续满载转码
@@ -6476,10 +6488,12 @@ async function prepareNextParts(next, files) {
   const slot = {controller, quality, nextKey: next.key, nextPaths: files.map(v => v.url).join(), done: false};
   prefetch = slot;
   try {
+    // 优先把下一片段开头的分片转好, 保证切换瞬间可无缝起播; 再回头补当前片段尾部。
+    // (可见画面的分片请求优先级最高, 当前片段尾部会随播放按需补给, 不会因此断流。)
+    await cachePreviewFiles(files, slot, 0, true);
     // 补齐当前播放位置到片尾的设备端缓存。镜头落后时，保留它还需要的片段。
     const offset = Math.min(clipOffset, ...videos.filter(v => !v.ended).map(v => v.currentTime));
     await cachePreviewFiles(currentFiles, slot, offset, false);
-    await cachePreviewFiles(files, slot, 0, true);
   } catch (e) { /* 播放请求可以独立取片。 */ }
   finally {
     slot.done = true;
@@ -8302,7 +8316,7 @@ function closePlayback() {
   liveReading = false; atEnd = false; wantedPlay = false; editingSeek = false; overviewPosition = null;
   rateOverride = 0;
   lastVideoRatio = 0.75;
-  resetZoom();
+  resetCamZoom();
   resetPlaybackClock();
   activeVideos().forEach(v => { v.onended = v.onerror = null; releaseVideo(v); });
   dropPrefetch();
@@ -8493,11 +8507,21 @@ function syncForcedLandscape() {
   // 退出全屏后顶栏重新出现, 立即重算高度, 不等下一次 resize。
   if (window.syncHeaderHeight) window.syncHeaderHeight();
   layoutPlayer();
-  // 全屏/方向切换后重算缩放范围 (移动端全屏允许缩小到把控制条收进屏幕), 并校正越界
-  clampZoom(); applyZoomTransform();
 }
 async function togglePlayerFullscreen() {
   const player = byId('player');
+  // 移动端单路: 「放大」直接用系统播放控件全屏 (原生 video 全屏), 不再做整页缩放
+  if (camSel !== 'all' && matchMedia('(pointer:coarse)').matches) {
+    const v = byId('vgrid').querySelector('video');
+    if (v) {
+      if (typeof v.webkitEnterFullscreen === 'function') {
+        try { v.webkitEnterFullscreen(); return; } catch (e) {}
+      }
+      if (v.requestFullscreen) {
+        try { await v.requestFullscreen(); return; } catch (e) {}
+      }
+    }
+  }
   const unlock = () => {
     if (screen.orientation && screen.orientation.unlock) { try { screen.orientation.unlock(); } catch (e) {} }
     landscapeLocked = false;
@@ -8582,8 +8606,6 @@ let pictureHoldStartX = 0, pictureHoldStartY = 0;
    按下后一旦手指明显移动 (滚动/拖动), 取消长按并抑制点击, 避免误触快进/快退或播放/暂停。 */
 byId('vgrid').addEventListener('pointerdown', event => {
   if (event.button !== 0 || event.target.closest('button') || !curClips.length) return;
-  if (pinchActive) return;   // 鼠标双指缩放进行中, 不启动长按快进/快退
-  if (touchPinching) return; // 触屏双指捏合进行中 (Touch Events 接管), 不启动长按快进/快退
   suppressPictureClick = false;
   pictureHoldStartX = event.clientX;
   pictureHoldStartY = event.clientY;
@@ -8630,7 +8652,6 @@ byId('vgrid').addEventListener('pointerleave', releasePictureSpeed);
 /* 长按未触发时: 手指明显移动 (滚动/拖动) 取消长按并抑制点击, 避免误触;
    长按已触发后: 移动改为调节播放速率 (见 adjustHoldRate), 不再取消长按。 */
 byId('vgrid').addEventListener('pointermove', event => {
-  if (pinchActive) return;
   if (pictureHolding) {
     adjustHoldRate(event.clientX, event.clientY);
     event.preventDefault();
@@ -8642,237 +8663,170 @@ byId('vgrid').addEventListener('pointermove', event => {
     suppressPictureClick = true;
   }
 }, { passive: false });
-/* 屏蔽触摸长按的浏览器菜单/选中, 否则长按到 450ms 前就被原生菜单打断, 3× 快进不生效 */
-byId('vgrid').addEventListener('contextmenu', event => { if (curClips.length) event.preventDefault(); });
+/* 屏蔽触摸长按的浏览器菜单/选中, 否则长按到 450ms 前就被原生菜单打断, 3× 快进不生效;
+   桌面端单路画面用右键放大/缩小, 全览时右键进入对应摄像头。 */
+byId('vgrid').addEventListener('contextmenu', event => {
+  if (!curClips.length) return;
+  event.preventDefault();
+  if (event.target.closest('.czoom-tools')) return; // 缩略图/返回按钮上不触发右键缩放
+  if (camZoomMoved) { camZoomMoved = false; return; } // 刚用右键拖动过画面, 不当作点击
+  if (camSel === 'all') {
+    const cell = event.target.closest('.vcell');
+    const cam = cell && cell.dataset.cam;
+    if (cam) setCam(cam);   // 全览: 右键进入该摄像头
+    return;
+  }
+  camZoomRightClick();      // 单路: 右键单/双击 放大/缩小
+});
+byId('vgrid').addEventListener('dblclick', event => {
+  // 全览: 双击 (移动端双击) 进入对应摄像头
+  if (!curClips.length || camSel !== 'all') return;
+  const cell = event.target.closest('.vcell');
+  const cam = cell && cell.dataset.cam;
+  if (cam) setCam(cam);
+});
 byId('vgrid').addEventListener('click', event => {
   if (event.target.closest('button')) return;
   if (suppressPictureClick) { suppressPictureClick = false; return; }
   togglePlay();
 });
-/* 播放页缩放/平移 (网页 + 移动端, 含全屏):
-   缩放整个播放界面 (#player > .watch-main: 顶栏 + 画面 + 控制条一起), 不再只缩放画面 #vgrid。
-   - 放大 (scale>1): 整个播放界面等比放大, 可拖动平移查看不同区域; 最小缩回原始尺寸 (scale=1)。
-   - 缩小 (scale<1): 仅全屏允许; 关闭 .pscroll 的裁切 (overflow:visible) 让折叠的控制条完整渲染,
-     再整体缩小, 直到播放控制按钮全部可见; 缩放下限 0.5, 不会缩得太小。
-   - 桌面端: Ctrl+滚轮 / Mac Cmd+滚轮 (及触控板捏合, 浏览器置 ctrlKey=true) 以光标为锚缩放; 非 1× 时按住拖动平移。
-   - 移动端: 双指捏合缩放、单指拖动平移; 与单击播放/长按快进互斥 (缩放/拖动时抑制 click、取消长按)。
-   宿主选 .watch-main 而不是 #vgrid / body:
-     a) 变换 .watch-main 让顶栏+画面+控制条同步缩放, 缩小即能露出控制条;
-     b) 不碰 #player 自身的 transform, 避免覆盖 .force-landscape (iOS 全屏 fallback) 的旋转;
-     c) .watch-main / #player 均无 overflow 裁切, 放大后可正常平移, 缩小后溢出的控制条能完整渲染。
-   iOS 强制横屏 (.force-landscape) 时宿主祖先带旋转变换, 反算布局坐标会失准, 降级为不缩放。 */
-let viewScale = 1, viewTx = 0, viewTy = 0, pinchActive = false;
-const pinchPointers = new Map();
-let pinchStartDist = 1, pinchStartScale = 1, panLastX = 0, panLastY = 0;
-function zoomHost() { const p = byId('player'); return p ? p.querySelector('.watch-main') : null; }
-function zoomingBlocked() { const p = byId('player'); return !!(p && p.classList.contains('force-landscape')); }
-// 元素在视口中的布局矩形 (忽略宿主 .watch-main 上的 transform)。
-// getBoundingClientRect() 返回已变换矩形; 用当前 viewScale/viewTx/viewTy 反推 (transform-origin 为 0 0)。
-function layoutRectOf(el) {
-  const r = el.getBoundingClientRect();
-  return { left: r.left - viewTx, top: r.top - viewTy, width: r.width / viewScale, height: r.height / viewScale };
+/* ---------- 单路播放画面放大/缩小 (桌面右键, 仅全览以外的单路界面) ----------
+   - 右键单击: 逐级放大 (约 2.2 → 3.3 → 4 倍); 右键双击: 立即缩回 100% (最小 1×, 不会再小)。
+     单击动作延迟 ZOOM_DBL_MS 执行, 以便在窗口内识别第二次右键; 这样即使双击稍慢
+     也判为"缩回 100%", 不会变成两次放大。
+   - 放大后按住右键拖动平移; 右上角 70% 透明缩略图显示当前可视区域, 点击可定位;
+     缩略图旁的返回图标一键恢复 100% 并收起缩略图。
+   变换作用在 .vcell 内的 video 上, .vcell 的 overflow:hidden 自然裁切。 */
+const ZOOM_FACTOR = 2.2, ZOOM_MAX = 4, ZOOM_DBL_MS = 400;
+let camZoom = 1, camZoomX = 0, camZoomY = 0;
+let camZoomTimer = 0, camZoomPressing = false, camZoomMoved = false;
+let camZoomLastX = 0, camZoomLastY = 0, camZoomMapTimer = 0;
+function camZoomCell() {
+  if (camSel === 'all') return null;
+  return byId('vgrid').querySelector('.vcell');
 }
-function zoomHostRect() { const h = zoomHost(); return h ? layoutRectOf(h) : { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight }; }
-// 完整内容尺寸: 宿主框体 + .pscroll 溢出的完整内容 (scrollWidth/scrollHeight 不受 transform 影响)。
-function fullContentSize() {
-  const r = zoomHostRect();
-  let w = r.width, h = r.height;
-  const ps = byId('player') && byId('player').querySelector('.pscroll');
-  if (ps) {
-    const pr = layoutRectOf(ps);
-    w = Math.max(w, (pr.left - r.left) + ps.scrollWidth);
-    h = Math.max(h, (pr.top - r.top) + ps.scrollHeight);
-  }
-  return { width: w, height: h };
+function camZoomClamp() {
+  const cell = camZoomCell();
+  if (!cell) { camZoomX = 0; camZoomY = 0; return; }
+  const maxX = (camZoom - 1) * cell.clientWidth / 2;
+  const maxY = (camZoom - 1) * cell.clientHeight / 2;
+  camZoomX = Math.max(-maxX, Math.min(maxX, camZoomX));
+  camZoomY = Math.max(-maxY, Math.min(maxY, camZoomY));
 }
-function minViewScale() {
-  const player = byId('player');
-  const fs = !!document.fullscreenElement || player.classList.contains('expanded');
-  if (!fs || zoomingBlocked()) return 1; // 非全屏 / iOS 强制旋转: 只放大不缩小
-  const c = fullContentSize();
-  // 取宽高两个方向都能容纳完整内容 (含控制条) 的较小缩放比, 下限 0.5 避免缩得太小。
-  const needW = c.width > window.innerWidth ? window.innerWidth / c.width : 1;
-  const needH = c.height > window.innerHeight ? window.innerHeight / c.height : 1;
-  return Math.max(0.5, Math.min(1, Math.min(needW, needH)));
+function applyCamZoom() {
+  const cell = camZoomCell();
+  const on = !!cell && camZoom > 1.001;
+  byId('vgrid').classList.toggle('zoomed', on);
+  if (!cell) return;
+  const v = cell.querySelector('video');
+  if (v) v.style.transform = on
+    ? 'translate(' + camZoomX + 'px,' + camZoomY + 'px) scale(' + camZoom + ')' : '';
+  cell.classList.toggle('zoomed', on);
+  if (on) { ensureZoomMap(cell); drawZoomMap(); }
+  else removeZoomMap(cell);
 }
-function applyZoomTransform() {
-  const host = zoomHost();
-  if (!host) return;
-  host.style.transformOrigin = '0 0';
-  host.style.transform = (viewScale === 1 && viewTx === 0 && viewTy === 0) ? '' :
-    'translate(' + viewTx + 'px,' + viewTy + 'px) scale(' + viewScale + ')';
-  const ps = host.querySelector('.pscroll');
-  if (ps) ps.style.overflow = viewScale < 1 ? 'visible' : ''; // 缩小时不裁切, 控制条完整渲染
+function camZoomTo(next) {
+  camZoom = Math.max(1, Math.min(ZOOM_MAX, next));
+  if (camZoom <= 1.001) { camZoom = 1; camZoomX = 0; camZoomY = 0; }
+  camZoomClamp();
+  applyCamZoom();
 }
-function clampZoom() {
-  viewScale = Math.max(minViewScale(), Math.min(4, viewScale));
-  const r = zoomHostRect();
-  const c = fullContentSize();
-  const cw = c.width * viewScale, ch = c.height * viewScale;
-  const vw = window.innerWidth, vh = window.innerHeight;
-  // 内容小于等于视口 → 居中; 大于视口 → 夹取使边缘不留空白
-  if (cw <= vw) viewTx = (vw - cw) / 2 - r.left;
-  else viewTx = Math.max(vw - r.left - cw, Math.min(-r.left, viewTx));
-  if (ch <= vh) viewTy = (vh - ch) / 2 - r.top;
-  else viewTy = Math.max(vh - r.top - ch, Math.min(-r.top, viewTy));
+function resetCamZoom() {
+  clearTimeout(camZoomTimer); camZoomTimer = 0;
+  camZoom = 1; camZoomX = 0; camZoomY = 0;
+  applyCamZoom();
 }
-function resetZoom() { viewScale = 1; viewTx = 0; viewTy = 0; applyZoomTransform(); }
-function zoomAt(cx, cy, factor) {
-  if (zoomingBlocked()) return;
-  const ms = minViewScale();
-  const next = Math.max(ms, Math.min(4, viewScale * factor));
-  if (next === viewScale) return;
-  const r = zoomHostRect();
-  // 以光标/双指中点为锚: 保持锚点下的内容像素不动
-  const ax = (cx - r.left - viewTx) / viewScale;
-  const ay = (cy - r.top - viewTy) / viewScale;
-  viewScale = next;
-  viewTx = cx - r.left - ax * next;
-  viewTy = cy - r.top - ay * next;
-  clampZoom();
-  applyZoomTransform();
-}
-byId('vgrid').addEventListener('pointerdown', e => {
-  if (e.pointerType === 'mouse' && e.button !== 0) return; // 仅鼠标左键参与平移
-  // 触屏双指捏合交给下面的 Touch Events 处理: #vgrid 是 touch-action:pan-y (保留单指纵向原生滚动),
-  // 浏览器在双指时会对每根手指派发 pointercancel, pinchPointers 收不齐 2 个, 双指状态由 Touch Events 维护。
-  // 触屏单指只记录平移起点, 由下面的 pointermove 分支处理。
-  if (e.pointerType === 'touch') {
-    if (viewScale !== 1) { panLastX = e.clientX; panLastY = e.clientY; }
+function camZoomRightClick() {
+  if (camZoomTimer) {           // 窗口内的第二次右键 => 双击缩小到 100%
+    clearTimeout(camZoomTimer); camZoomTimer = 0;
+    resetCamZoom();
+    flashPlayer('100%');
     return;
   }
-  pinchPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (pinchPointers.size === 2) {
-    releasePictureSpeed();       // 取消单指长按快进/快退
-    suppressPictureClick = true; // 抑制缩放结束后合成的 click, 避免误触发播放/暂停
-    pinchActive = true;
-    const pts = [...pinchPointers.values()];
-    pinchStartDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) || 1;
-    pinchStartScale = viewScale;
-  } else if (pinchPointers.size === 1 && viewScale !== 1) {
-    panLastX = e.clientX; panLastY = e.clientY;
+  camZoomTimer = setTimeout(() => {
+    camZoomTimer = 0;
+    camZoomTo(camZoom <= 1.001 ? ZOOM_FACTOR : camZoom * 1.5);
+    flashPlayer(Math.round(camZoom * 100) + '%');
+  }, ZOOM_DBL_MS);
+}
+function ensureZoomMap(cell) {
+  if (!cell.querySelector('.czoom-tools')) {
+    const tools = document.createElement('div'); tools.className = 'czoom-tools';
+    const reset = document.createElement('button');
+    reset.type = 'button'; reset.className = 'czoom-reset'; reset.setAttribute('aria-label', '恢复画面到 100%');
+    reset.innerHTML = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>';
+    reset.onclick = e => { e.stopPropagation(); resetCamZoom(); };
+    const map = document.createElement('div'); map.className = 'czoom-map';
+    const canvas = document.createElement('canvas'); canvas.width = 264; canvas.height = 148;
+    const vp = document.createElement('div'); vp.className = 'czoom-vp';
+    map.append(canvas, vp);
+    map.onclick = e => {
+      e.stopPropagation();
+      const c = camZoomCell(); if (!c) return;
+      const r = map.getBoundingClientRect();
+      const u = (e.clientX - r.left) / Math.max(1, r.width);
+      const w = (e.clientY - r.top) / Math.max(1, r.height);
+      camZoomX = (0.5 - u) * c.clientWidth * camZoom;
+      camZoomY = (0.5 - w) * c.clientHeight * camZoom;
+      camZoomClamp(); applyCamZoom();
+    };
+    tools.append(reset, map);
+    cell.append(tools);
   }
+  if (!camZoomMapTimer) camZoomMapTimer = setInterval(drawZoomMap, 400);
+}
+function removeZoomMap(cell) {
+  const t = cell && cell.querySelector('.czoom-tools');
+  if (t) t.remove();
+  if (camZoomMapTimer) { clearInterval(camZoomMapTimer); camZoomMapTimer = 0; }
+}
+function drawZoomMap() {
+  const cell = camZoomCell();
+  if (!cell || camZoom <= 1.001) { if (cell) removeZoomMap(cell); return; }
+  const tools = cell.querySelector('.czoom-tools'); if (!tools) return;
+  const canvas = tools.querySelector('canvas'), vp = tools.querySelector('.czoom-vp');
+  if (!canvas || !vp) return;
+  const v = cell.querySelector('video');
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  if (v && v.videoWidth && v.videoHeight) {
+    const k = Math.min(canvas.width / v.videoWidth, canvas.height / v.videoHeight);
+    const dw = v.videoWidth * k, dh = v.videoHeight * k;
+    try { ctx.drawImage(v, (canvas.width - dw) / 2, (canvas.height - dh) / 2, dw, dh); } catch (e) {}
+  }
+  const S = camZoom, cw = cell.clientWidth || 1, ch = cell.clientHeight || 1;
+  vp.style.left = (100 * (0.5 - camZoomX / (cw * S) - 0.5 / S)) + '%';
+  vp.style.top = (100 * (0.5 - camZoomY / (ch * S) - 0.5 / S)) + '%';
+  vp.style.width = (100 / S) + '%';
+  vp.style.height = (100 / S) + '%';
+}
+/* 右键按住拖动平移 (放大后) */
+byId('vgrid').addEventListener('pointerdown', e => {
+  if (e.button !== 2 || camSel === 'all' || camZoom <= 1.001) return;
+  camZoomPressing = true; camZoomMoved = false;
+  camZoomLastX = e.clientX; camZoomLastY = e.clientY;
+  const cell = camZoomCell(); if (cell) cell.classList.add('zooming');
+  e.preventDefault();
 });
 byId('vgrid').addEventListener('pointermove', e => {
-  // 触屏: 双指捏合由下面的 Touch Events 接管 (touch-action:pan-y 下 pointer 双指会被 cancel);
-  // 单指平移走这里, 不依赖 pinchPointers (touch 的 pointerdown 已不再填充它)。
-  if (e.pointerType === 'touch') {
-    if (touchPinching || pictureHolding || viewScale === 1) return;
-    const dx = e.clientX - panLastX, dy = e.clientY - panLastY;
-    if (Math.abs(dx) + Math.abs(dy) > 2) {
-      panLastX = e.clientX; panLastY = e.clientY;
-      suppressPictureClick = true;
-      viewTx += dx; viewTy += dy;
-      clampZoom();
-      applyZoomTransform();
-      e.preventDefault();
-    }
-    return;
-  }
-  if (!pinchPointers.has(e.pointerId)) return;
-  pinchPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (pinchActive && pinchPointers.size === 2 && !zoomingBlocked()) {
-    const pts = [...pinchPointers.values()];
-    const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) || 1;
-    const mx = (pts[0].x + pts[1].x) / 2, my = (pts[0].y + pts[1].y) / 2;
-    const ratio = pinchStartScale * d / pinchStartDist;
-    const next = Math.max(minViewScale(), Math.min(4, ratio));
-    if (next !== viewScale) {
-      const r = zoomHostRect();
-      // 以双指当前中点为锚: 中点下内容像素保持不动 (同时兼顾中点移动带来的平移)
-      const ax = (mx - r.left - viewTx) / viewScale;
-      const ay = (my - r.top - viewTy) / viewScale;
-      viewScale = next;
-      viewTx = mx - r.left - ax * next;
-      viewTy = my - r.top - ay * next;
-      clampZoom();
-      applyZoomTransform();
-      e.preventDefault();
-    }
-  } else if (!pinchActive && !pictureHolding && pinchPointers.size === 1 && viewScale !== 1) {
-    const dx = e.clientX - panLastX, dy = e.clientY - panLastY;
-    panLastX = e.clientX; panLastY = e.clientY;
-    if (Math.abs(dx) + Math.abs(dy) > 2) {
-      releasePictureSpeed();   // 拖动开始即取消长按
-      suppressPictureClick = true;
-      viewTx += dx; viewTy += dy;
-      clampZoom();
-      applyZoomTransform();
-      e.preventDefault();
-    }
-  }
-}, { passive: false });
-function onPinchPointerEnd(e) {
-  pinchPointers.delete(e.pointerId);
-  if (pinchPointers.size < 2) pinchActive = false;
-  if (pinchPointers.size === 1 && viewScale !== 1) {
-    const p = [...pinchPointers.values()][0];
-    panLastX = p.x; panLastY = p.y;
-  }
-}
-byId('vgrid').addEventListener('pointerup', onPinchPointerEnd);
-byId('vgrid').addEventListener('pointercancel', onPinchPointerEnd);
-byId('vgrid').addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') onPinchPointerEnd(e); });
-/* 触屏双指捏合走 Touch Events: #vgrid 是 touch-action:pan-y (保留单指纵向原生滚动, 即"上下滑动翻页"),
-   Pointer Events 在双指时会被浏览器对每根手指派发 pointercancel, 拿不到完整手势;
-   Touch Events 不受 touch-action 的 cancel 影响, 可以稳定读到 touches[0]/touches[1], 所以双指缩放用
-   touchstart/move/end 实现。双指开始时取消长按、抑制 click, 缩放锚点取双指中点。
-   缩放宿主是整个 .watch-main (顶栏 + 画面 + 控制条一起), 与桌面端 Ctrl/Cmd+滚轮、触控板捏合走同一套
-   applyZoomTransform/clampZoom, 移动端浏览器全屏下逻辑相同;
-   iOS 强制横屏 (.force-landscape) 因宿主祖先带旋转变换坐标反算失准, zoomingBlocked 兜底禁用。 */
-let touchPinching = false, touchPinchStartDist = 1, touchPinchStartScale = 1;
-byId('vgrid').addEventListener('touchstart', e => {
-  if (e.touches.length !== 2) return;
-  if (zoomingBlocked()) return;
-  releasePictureSpeed();        // 双指优先, 取消单指长按快进/快退 (含未触发的计时中状态)
-  suppressPictureClick = true;  // 抑制缩放结束后的合成 click, 避免误触发播放/暂停
-  touchPinching = true;
-  const a = e.touches[0], b = e.touches[1];
-  touchPinchStartDist = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1;
-  touchPinchStartScale = viewScale;
-  e.preventDefault();           // 阻止浏览器任何默认双指手势
-}, { passive: false });
-byId('vgrid').addEventListener('touchmove', e => {
-  if (!touchPinching || e.touches.length !== 2) return;
-  const a = e.touches[0], b = e.touches[1];
-  const d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1;
-  const mx = (a.clientX + b.clientX) / 2, my = (a.clientY + b.clientY) / 2;
-  const next = Math.max(minViewScale(), Math.min(4, touchPinchStartScale * d / touchPinchStartDist));
-  if (next !== viewScale) {
-    // 以双指当前中点为锚: 中点下内容像素保持不动 (同时兼顾中点移动带来的平移)
-    const r = zoomHostRect();
-    const ax = (mx - r.left - viewTx) / viewScale;
-    const ay = (my - r.top - viewTy) / viewScale;
-    viewScale = next;
-    viewTx = mx - r.left - ax * next;
-    viewTy = my - r.top - ay * next;
-    clampZoom();
-    applyZoomTransform();
-  }
+  if (!camZoomPressing) return;
+  const dx = e.clientX - camZoomLastX, dy = e.clientY - camZoomLastY;
+  camZoomLastX = e.clientX; camZoomLastY = e.clientY;
+  if (Math.abs(dx) + Math.abs(dy) > 2) camZoomMoved = true;
+  camZoomX += dx; camZoomY += dy;
+  camZoomClamp(); applyCamZoom();
   e.preventDefault();
-}, { passive: false });
-function onTouchPinchEnd(e) {
-  if (e.touches.length >= 2) return;
-  touchPinching = false;
-  // 双指抬起剩一指: 重置平移起点到当前位置, 避免用双指时的旧 panLastX/Y 导致画面跳动
-  if (e.touches.length === 1 && viewScale !== 1) {
-    panLastX = e.touches[0].clientX; panLastY = e.touches[0].clientY;
-  }
+});
+function endCamZoomPan() {
+  if (!camZoomPressing) return;
+  camZoomPressing = false;
+  const cell = camZoomCell(); if (cell) cell.classList.remove('zooming');
 }
-byId('vgrid').addEventListener('touchend', onTouchPinchEnd);
-byId('vgrid').addEventListener('touchcancel', onTouchPinchEnd);
-/* 桌面端: 仅 Ctrl+滚轮 / Mac Cmd+滚轮 (及触控板捏合, 浏览器会置 ctrlKey=true) 缩放播放界面, 以光标为锚;
-   普通滚轮不拦截, 留给页面滚动。到达缩放极限时也不拦截。 */
-byId('vgrid').addEventListener('wheel', e => {
-  if (!curClips.length) return;
-  if (zoomingBlocked()) return;
-  if (!(e.ctrlKey || e.metaKey)) return; // 仅修饰键 + 滚轮触发缩放; 触控板捏合时浏览器置 ctrlKey=true
-  const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
-  const next = Math.max(minViewScale(), Math.min(4, viewScale * factor));
-  if (next === viewScale) return; // 已到最小/最大缩放, 不拦截, 让页面正常滚动
-  e.preventDefault();
-  zoomAt(e.clientX, e.clientY, factor);
-}, { passive: false });
+byId('vgrid').addEventListener('pointerup', e => { if (e.button === 2) endCamZoomPan(); });
+byId('vgrid').addEventListener('pointercancel', endCamZoomPan);
+/* 移动端兜底: 播放界面内禁止浏览器原生捏合缩放 (iOS 会忽略 viewport 的 user-scalable=no) */
+document.addEventListener('gesturestart', e => { if (document.body.classList.contains('watching')) e.preventDefault(); });
+document.addEventListener('gesturechange', e => { if (document.body.classList.contains('watching')) e.preventDefault(); });
 /* 空格: 短按播放/暂停, 长按临时 3×; 松开后回到长按前的播放/暂停状态 */
 let spaceHoldTimer = 0, spaceHolding = false, spacePressActive = false, spacePrevPlaying = false;
 function releaseSpaceHold() {
@@ -21712,9 +21666,14 @@ def preview_part(fp, quality, index, duration, transport, ahead, connected, warm
             return missing if missing > index else None
         try:
             with open(target, "rb") as f:
-                return f.read()
+                data = f.read()
         except FileNotFoundError:
             return None
+        try:
+            os.utime(target, None)  # 命中缓存刷新 mtime: 清理按「最近使用」淘汰, 常看片段不会被误删后重转
+        except OSError:
+            pass
+        return data
     data = cached()
     if data:
         return data
@@ -23427,8 +23386,7 @@ def fail_check(ip, inc):
 
 LOGIN_HTML = """<!DOCTYPE html><html lang="zh"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>__L_LOGIN__ · __L_BRAND__</title>
-<style>
+<title>__L_LOGIN__ · __L_BRAND__</title><style>
 *{box-sizing:border-box}
 body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;
  background:#0d1219;color:#e8eef4;font:15px/1.5 -apple-system,"SF Pro Text","PingFang SC","Microsoft YaHei",sans-serif;
