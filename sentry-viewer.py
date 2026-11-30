@@ -2551,7 +2551,9 @@ body.watching { overscroll-behavior:none; }
 .player .video-toolbar .cambar { order:0; flex:0 0 auto; width:auto; max-width:none; margin:0; }
 .telhud { display:none; position:relative; align-items:center; justify-content:flex-end; gap:10px; flex:0 0 auto;
   width:max-content; max-width:100%; margin:0 0 0 auto; padding:6px 9px;
-  border-radius:10px; background:var(--panel); border:1px solid var(--line);
+  border-radius:10px; background:rgba(20,24,29,.7);
+  background:color-mix(in srgb, var(--panel) 70%, transparent);
+  border:1px solid var(--line);
   color:var(--text); font-variant-numeric:tabular-nums; }
 .telhud.show { display:flex; animation:thIn .2s ease-out; }
 /* 桌面端两段 line 用 display:contents 摊平成一行; 窄屏由 JS 加 .wrap 后变成两行 */
@@ -2772,6 +2774,9 @@ body.watching { overscroll-behavior:none; }
   background:#ff453a; margin-right:5px; vertical-align:1px; }
 /* 选中该镜头标签时仍保持红点, 不要变成白色 */
 .cambar button.trig.on::before { background:#ff453a; box-shadow:0 0 0 1.5px rgba(255,255,255,.85); }
+/* 摄像头栏里的图标按钮 (事件文件夹 / 行驶信息折叠): 与普通摄像头按钮同样式 */
+.cambar button.cam-act { display:inline-flex; align-items:center; justify-content:center; padding:4px 11px; }
+.cambar button.cam-act .ic { width:17px; height:17px; }
 .clipbar { display:none; gap:6px; flex-wrap:wrap; margin-top:9px; }
 .clipbar.show { display:flex; }
 .clipbar button { background:var(--panel2); color:var(--muted); border:1px solid var(--line2); border-radius:8px;
@@ -3316,12 +3321,11 @@ body.watching { overflow:hidden; }
 .viewtools #record-lock[aria-pressed="true"] { color:var(--accent); background:var(--selected); border-color:var(--accent); }
 .viewtools #record-delete.delbtn { color:#ff453a; border-color:rgba(255,69,58,.55); }
 .viewtools #record-lock:disabled,.viewtools #record-delete:disabled { opacity:.45; cursor:default; }
-@media (max-width:1240px) {
-  .playtools { grid-template-columns:1fr; row-gap:6px; }
-  .playtools .shuttle { grid-column:1; grid-row:1; justify-self:center; }
-  .playtools .viewtools { grid-column:1; grid-row:2; justify-self:center; flex-wrap:wrap; }
-  .playtools .playback-help { grid-column:1; grid-row:3; }
-}
+/* 左侧工具组: 片段详情 / 锁定 / 删除 / 导出, 图标按钮与右侧一致 */
+.lefttools #record-lock,.lefttools #record-delete,.lefttools .pdl { width:36px; min-width:36px; height:36px; padding:0; display:inline-flex; align-items:center; justify-content:center; border:1px solid var(--line); border-radius:6px; background:var(--panel); color:var(--text); cursor:pointer; }
+.lefttools #record-lock[aria-pressed="true"] { color:var(--accent); background:var(--selected); border-color:var(--accent); }
+.lefttools #record-delete.delbtn { color:#ff453a; border-color:rgba(255,69,58,.55); }
+.lefttools #record-lock:disabled,.lefttools #record-delete:disabled { opacity:.45; cursor:default; }
 .timeline { position:relative; height:34px; display:flex; align-items:flex-start; flex:1; min-width:0; padding-top:0; }
 #track-bands { position:absolute; left:8px; right:8px; top:16px; height:6px; border-radius:3px; background:linear-gradient(to right,var(--play-accent) var(--played,0%),var(--muted2) var(--played,0%)); pointer-events:none; }
 #track-bands i { position:absolute; inset-block:0; }
@@ -3341,15 +3345,19 @@ body.watching { overflow:hidden; }
 #seek-hover { position:absolute; bottom:30px; z-index:3; transform:translateX(-50%); pointer-events:none;
   padding:4px 7px; border:1px solid var(--line); border-radius:4px; background:var(--panel); color:var(--text);
   font:12px/1.2 ui-monospace,Consolas,monospace; white-space:nowrap; box-shadow:0 2px 8px #0004; }
-.playtools { display:grid; grid-template-columns:1fr auto 1fr; }
+/* 控制行: 上行 左(片段详情/锁定/删除/导出) 中(播放控制) 右(亮度/截屏/分辨率/速率/全屏), 下行单行快捷键说明 */
+.playtools { display:grid; grid-template-columns:1fr auto 1fr; grid-template-rows:auto auto; align-items:center; row-gap:6px; }
 .playtools button,.watch-live button,.watch-live select { cursor:pointer; font:inherit; font-size:13px; border:0; background:var(--panel2); color:var(--text); border-radius:6px; min-height:40px; padding:0 10px; }
+.playtools .lefttools { grid-column:1; grid-row:1; justify-self:start; }
+.playtools .shuttle { grid-column:2; grid-row:1; }
+.playtools .viewtools { grid-column:3; grid-row:1; justify-self:end; }
+.playtools .playback-help { grid-column:1/-1; grid-row:2; flex-direction:row; flex-wrap:nowrap; align-items:center; gap:4px 14px; max-height:none; overflow-x:auto; }
 .playtools .qsel { justify-self:end; }
 .playtools .qmenu { left:auto; right:0; }
 .playtools .qmenu button { min-height:32px; }
-.shuttle,.viewtools { display:flex; align-items:center; gap:4px; }
-.shuttle { justify-self:center; }
-.viewtools { justify-self:end; }
+.shuttle,.viewtools,.lefttools { display:flex; align-items:center; gap:4px; }
 .viewtools svg { width:17px; height:17px; }
+.lefttools svg { width:17px; height:17px; }
 .shuttle #ppbtn { display:inline-flex; align-items:center; justify-content:center; flex-shrink:0; padding:0; border-radius:50%; width:44px; height:44px; background:var(--text); color:var(--bg); }
 .shuttle #ppbtn .ic { width:20px; height:20px; fill:currentColor; stroke:none; }
 .watch-live { margin-top:12px; flex-wrap:wrap; font-size:13px; color:var(--muted); }
@@ -3373,8 +3381,6 @@ body.watching { overflow:hidden; }
 .bslider input[type=range] { width:158px; margin:0; transform:rotate(-90deg); accent-color:var(--accent); touch-action:none; }
 @media (orientation:landscape) and (max-height:550px) { .bslider { height:132px; } .bslider input[type=range] { width:130px; } }
 .viewtools .bpop .breset { min-height:26px; font-size:11px; padding:0 8px; border:1px solid var(--line2); background:var(--panel2); color:var(--muted); border-radius:5px; }
-/* 速度下拉 */
-.viewtools #spdsel { height:36px; min-height:36px; padding:0 4px; border:1px solid var(--line); border-radius:6px; background:var(--panel); color:var(--text); font-size:12px; cursor:pointer; }
 /* 地址格式实时预览 */
 .addr-preview { margin-top:8px; padding:8px 10px; border:1px dashed var(--line2); border-radius:6px; background:var(--panel2); font-size:12px; line-height:1.6; color:var(--muted); word-break:break-all; }
 .addr-preview b { color:var(--text); font-weight:600; }
@@ -3837,13 +3843,19 @@ body.settings-open { overflow:hidden; }
 .player.fs-inline .transport .clockline { margin:0; padding:0; }
 .player.fs-inline .transport .clockline output { font-size:13px; }
 .player.fs-inline .transport .timeline { height:26px; }
-.player.fs-inline .transport .playback-help { display:flex !important; flex-direction:row; flex-wrap:wrap; align-items:center; justify-content:flex-start; gap:2px 8px; margin:0; padding:0; font-size:9px; line-height:1.3; color:var(--muted); max-height:none; }
+.player.fs-inline .transport .playback-help { display:flex !important; flex-direction:row; flex-wrap:nowrap; align-items:center; justify-content:flex-start; gap:2px 8px; margin:0; padding:0; font-size:9px; line-height:1.3; color:var(--muted); max-height:none; overflow-x:auto; }
+.player.fs-inline .transport .playback-help .ph-line { flex:0 0 auto; gap:4px; overflow:visible; }
 .player.fs-inline .transport .playback-help kbd { font-size:8.5px; padding:1px 4px; }
-.player.fs-inline .playtools { display:flex !important; flex-direction:row; flex-wrap:nowrap; align-items:center; justify-content:space-between; gap:5px; grid-template-columns:none; }
-.player.fs-inline .playtools .shuttle { display:flex; flex-direction:row; align-items:center; gap:3px; }
-.player.fs-inline .playtools .viewtools { display:flex; flex-direction:row; align-items:center; gap:3px; margin:0; }
+/* 全屏控制行: 上行三组 (左工具 / 中播放 / 右工具), 下行快捷键说明单行 */
+.player.fs-inline .playtools { display:grid !important; grid-template-columns:auto 1fr auto; grid-template-areas:"left mid right" "help help help"; align-items:center; gap:3px 6px; }
+.player.fs-inline .playtools .lefttools { grid-area:left; display:flex; align-items:center; gap:3px; }
+.player.fs-inline .playtools .shuttle { grid-area:mid; justify-self:center; display:flex; flex-direction:row; align-items:center; gap:3px; }
+.player.fs-inline .playtools .viewtools { grid-area:right; justify-self:end; display:flex; flex-direction:row; align-items:center; gap:3px; margin:0; }
+.player.fs-inline .playtools .playback-help { grid-area:help; }
 .player.fs-inline .playtools button { min-height:30px; height:30px; padding:0 7px; font-size:11.5px; }
 .player.fs-inline .shuttle #ppbtn { width:32px; height:30px; }
+.player.fs-inline .lefttools #record-lock,.player.fs-inline .lefttools #record-delete,.player.fs-inline .lefttools .pdl { width:30px; min-width:30px; padding:0; }
+.player.fs-inline .lefttools .ic { width:15px; height:15px; }
 .player.fs-inline .viewtools #shotbtn, .player.fs-inline .viewtools #bbtn { width:30px; min-width:30px; padding:0; }
 .player.fs-inline .viewtools #shotbtn .ic, .player.fs-inline .viewtools #bbtn .ic { width:15px; height:15px; }
 .player.fs-inline #screenbtn { width:30px; height:30px; min-height:30px; }
@@ -3866,6 +3878,22 @@ body.settings-open { overflow:hidden; }
 .fs-seek input { width:100%; accent-color:#4a9eff; }
 .fs-time { font-size:11px; color:#cfd6dd; font-variant-numeric:tabular-nums; min-width:56px; text-align:center; flex:0 0 auto; }
 .fs-toast { position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); background:rgba(0,0,0,.78); color:#fff; padding:6px 12px; border-radius:8px; font-size:13px; z-index:8; }
+/* 画面信息隐藏/恢复: 右上角小眼睛。隐藏浮动控件后只保留 30% 透明的恢复按钮, 键盘快捷键仍然生效 */
+.ui-ctrl { position:absolute; top:8px; right:8px; z-index:9; width:30px; height:30px; padding:0; display:none; align-items:center; justify-content:center; border-radius:6px; border:1px solid rgba(255,255,255,.28); background:rgba(20,24,29,.7); color:#e8eef4; cursor:pointer; }
+.ui-ctrl .ic { width:17px; height:17px; }
+.ui-hide-btn { display:inline-flex; }
+.ui-show-btn { display:none; opacity:.3; }
+.ui-show-btn:hover, .ui-show-btn:focus-visible { opacity:.85; }
+.player.ui-hidden .ui-hide-btn { display:none; }
+.player.ui-hidden .ui-show-btn { display:inline-flex; }
+.player.ui-hidden .video-toolbar,
+.player.ui-hidden .transport,
+.player.ui-hidden .infocard,
+.player.ui-hidden .ptop,
+.player.ui-hidden .tpanel,
+.player.ui-hidden .fs-ui,
+.player.ui-hidden .vcell .clabel,
+.player.ui-hidden .vcell .czoom-tools { display:none !important; }
 @media (max-width:1199px) {
   .app-header { padding-inline:18px; gap:10px; }
   .app-header .tabs { gap:6px; }
@@ -3942,13 +3970,14 @@ body.settings-open { overflow:hidden; }
   .player .cambar button { flex:1; min-height:44px; padding:4px; font-size:12px; }
   .playtools { gap:6px; grid-template-columns:minmax(0,1fr); }
   .playtools .shuttle { grid-column:1; grid-row:1; gap:3px; justify-self:center; }
-  .playtools .viewtools { grid-column:1; grid-row:2; justify-self:center; gap:2px; flex-wrap:wrap; }
-  .playtools .playback-help { grid-column:1; grid-row:3; }
+  .playtools .lefttools { grid-column:1; grid-row:2; justify-self:center; gap:2px; flex-wrap:wrap; }
+  .playtools .viewtools { grid-column:1; grid-row:3; justify-self:center; gap:2px; flex-wrap:wrap; }
+  .playtools .playback-help { grid-column:1; grid-row:4; flex-wrap:nowrap; overflow-x:auto; }
   .playtools button { padding:0 6px; min-height:44px; font-size:12px; }
   .playtools .qsel .qbtn { padding:0 5px; font-size:11px; }
+  .lefttools #record-lock,.lefttools #record-delete,.lefttools .pdl,
   .viewtools #record-lock,.viewtools #record-delete,.viewtools .pdl { width:34px; min-width:34px; height:34px; }
   .viewtools #shotbtn,.viewtools #bbtn,.viewtools #screenbtn { width:34px; min-width:34px; padding:0; }
-  .viewtools #spdsel { height:44px; font-size:11px; }
   .shuttle #ppbtn { width:44px; height:44px; }
   .playback-help { max-height:44px; }
   .player .tpanel { padding:12px; }
@@ -4234,14 +4263,28 @@ body.settings-open { overflow:hidden; }
         </div>
         <div class="fs-toast" id="fs-toast" hidden></div>
       </div>
+      <button type="button" class="ui-ctrl ui-hide-btn" id="ui-hide" title="隐藏画面信息" aria-label="隐藏画面信息" onclick="toggleUiHide()"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-eye-off"/></svg></button>
+      <button type="button" class="ui-ctrl ui-show-btn" id="ui-show" title="恢复显示" aria-label="恢复显示" onclick="toggleUiHide()"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-eye"/></svg></button>
     </div>
     <section class="transport" aria-label="回放控制">
       <div class="clockline"><span id="track-start"></span><output id="ptime">--:--:--</output><span id="track-end"></span></div>
       <div class="timeline-row"><div class="timeline"><div id="track-bands" aria-hidden="true"></div><div id="track-buffer" aria-hidden="true"></div><input type="range" id="seek" min="0" max="1" step="0.05" value="0" aria-label="录像时间"><output id="seek-hover" hidden></output><button id="trigger-marker" hidden>触发时刻</button></div></div>
       <div class="playtools">
-        <div class="playback-help"><div class="ph-line ph-gallery"><span class="ph-kb-t">全览</span><span class="ph-key">单击画面进入单路</span><span class="ph-key">各摄像头右键单击/双击进入</span></div><div class="ph-line ph-single"><span class="ph-kb-t">画面</span><span class="ph-key">单击播放/暂停</span><span class="ph-key">长按<span class="ph-hold-rate">3</span>×快进</span><span class="ph-key">长按后左拖减慢 / 右拖加快</span></div><div class="ph-line ph-single"><span class="ph-kb-t">鼠标</span><span class="ph-key">右键单/双击 放大/缩小</span><span class="ph-key">按住右键拖动查看</span></div><div class="ph-line"><span class="ph-kb-t">键盘</span><span class="ph-key">空格播放/暂停</span><span class="ph-key">长按<span class="ph-hold-rate">3</span>×快进</span><span class="ph-key">←→1s</span><span class="ph-key">↑↓10s</span></div></div>
+        <div class="lefttools">
+          <button class="pdl clip-detail" id="clip-detail-btn" onclick="toggleDetail()" title="片段详情" aria-label="片段详情" aria-expanded="false"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+          <button id="record-lock" disabled onclick="manageRecording('lock')" aria-pressed="false" title="锁定"><svg class="ic"><use href="#i-lock"/></svg></button>
+          <button id="record-delete" class="delbtn" disabled onclick="manageRecording('delete')" title="删除"><svg class="ic"><use href="#i-trash"/></svg></button>
+          <button class="pdl" onclick="openExport()" title="导出"><svg class="ic"><use href="#i-download"/></svg></button>
+        </div>
         <div class="shuttle"><button id="skip-back" aria-label="回退十秒">−10s</button><button id="skip-back-one" aria-label="回退一秒">−1s</button><button id="ppbtn" aria-label="播放"><svg class="ic" aria-hidden="true" focusable="false"><use id="ppicon" href="#i-play"/></svg></button><button id="skip-next-one" aria-label="前进一秒">+1s</button><button id="skip-next" aria-label="前进十秒">+10s</button></div>
-        <div class="viewtools"><button id="record-lock" disabled onclick="manageRecording('lock')" aria-pressed="false" title="锁定"><svg class="ic"><use href="#i-lock"/></svg><span>锁定</span></button><button id="record-delete" class="delbtn" disabled onclick="manageRecording('delete')" title="删除"><svg class="ic"><use href="#i-trash"/></svg><span>删除</span></button><button class="pdl" onclick="openExport()" title="导出"><svg class="ic"><use href="#i-download"/></svg></button><div class="qsel" id="bsel"><button class="qbtn" id="bbtn" title="画面亮度 1–4×" aria-label="画面亮度" aria-expanded="false" onclick="toggleBright(event)"><svg class="ic"><use href="#i-sun"/></svg></button><div class="bpop" id="bpop" onclick="event.stopPropagation()"><output id="bval">1.0×</output><div class="bslider"><input type="range" id="brange" min="1" max="4" step="0.1" value="1" aria-label="画面亮度" oninput="onBrightInput(this.value)" onchange="flashBright()"></div><button type="button" class="breset" onclick="setBright(1)">复位</button></div></div><button id="shotbtn" title="截屏下载" aria-label="截屏下载" onclick="captureFrame()"><svg class="ic"><use href="#i-camera"/></svg></button><div class="qsel" id="qsel"></div><select id="spdsel" aria-label="播放速度" title="播放速度" onchange="setSpeed(Number(this.value))"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="3">3×</option><option value="4">4×</option><option value="8">8×</option><option value="16">16×</option></select><button id="screenbtn" aria-label="全屏" title="全屏"><svg class="ic" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/></svg></button></div>
+        <div class="viewtools">
+          <div class="qsel" id="bsel"><button class="qbtn" id="bbtn" title="画面亮度 1–4×" aria-label="画面亮度" aria-expanded="false" onclick="toggleBright(event)"><svg class="ic"><use href="#i-sun"/></svg></button><div class="bpop" id="bpop" onclick="event.stopPropagation()"><output id="bval">1.0×</output><div class="bslider"><input type="range" id="brange" min="1" max="4" step="0.1" value="1" aria-label="画面亮度" oninput="onBrightInput(this.value)" onchange="flashBright()"></div><button type="button" class="breset" onclick="setBright(1)">复位</button></div></div>
+          <button id="shotbtn" title="截屏下载" aria-label="截屏下载" onclick="captureFrame()"><svg class="ic"><use href="#i-camera"/></svg></button>
+          <div class="qsel" id="qsel"></div>
+          <div class="qsel" id="rsel"></div>
+          <button id="screenbtn" aria-label="全屏" title="全屏"><svg class="ic" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/></svg></button>
+        </div>
+        <div class="playback-help"><div class="ph-line ph-gallery"><span class="ph-kb-t">全览</span><span class="ph-key">单击画面进入单路</span><span class="ph-key">各摄像头右键单击/双击进入</span></div><div class="ph-line ph-single"><span class="ph-kb-t">画面</span><span class="ph-key">单击播放/暂停</span><span class="ph-key">长按<span class="ph-hold-rate">3</span>×快进</span><span class="ph-key">长按后左拖减慢 / 右拖加快</span></div><div class="ph-line ph-single"><span class="ph-kb-t">鼠标</span><span class="ph-key">右键单/双击 放大/缩小</span><span class="ph-key">按住右键拖动查看</span></div><div class="ph-line"><span class="ph-kb-t">键盘</span><span class="ph-key">空格播放/暂停</span><span class="ph-key">长按<span class="ph-hold-rate">3</span>×快进</span><span class="ph-key">←→1s</span><span class="ph-key">↑↓10s</span></div></div>
       </div>
       <div id="livep" class="watch-live" hidden>
         <div class="live-row"><span id="lv-status"></span><button type="button" class="live-info" aria-label="间隔说明" onclick="this.classList.toggle('open')" data-tip="「间隔」是自动检查新片段的频率：间隔越短，新片段出现得越快，也更耗流量；选「仅手动」后只有点「立即更新」才会刷新。">i</button><button id="lv-back" onclick="backToLatest()">回到最新</button>
@@ -5010,7 +5053,7 @@ applyStyle(localStorage.getItem(STYLE_KEY) || 'default');
       remoteQuality = j.remote_quality;
       let stored = '';
       try { stored = localStorage.getItem('tsfq3') || ''; } catch (e) {}
-      if (!stored) {
+      if (localAddress || !stored) {
         curQ = defaultQualityFor();
         if (document.getElementById('qsel')) renderQSel();
       }
@@ -5040,7 +5083,8 @@ let remoteQuality = '480p';
 function defaultQualityFor() {
   return localAddress ? 'orig' : (Q_LIST.some(x => x[0] === remoteQuality) ? remoteQuality : '480p');
 }
-let curQ = localStorage.getItem('tsfq3') || defaultQualityFor();
+/* 内网访问固定原画: 播放自动切到原画, 不再沿用之前在外网存的画质 */
+let curQ = localAddress ? 'orig' : (localStorage.getItem('tsfq3') || defaultQualityFor());
 /* 苹果设备: 合成改走设备端 (Safari 的 MediaRecorder 只能出 webm, 微信不认) */
 const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
                (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -5056,8 +5100,25 @@ function toggleQ(e) {
   if (e) e.stopPropagation();
   document.getElementById('qsel').classList.toggle('open');
 }
+function renderRSel() {
+  const el = document.getElementById('rsel');
+  if (!el) return;
+  // updateControls 会随播放进度频繁调用, 速率没变就不要重建菜单, 避免把展开中的下拉关掉
+  const sig = String(baseRate);
+  if (el.dataset.rate === sig && el.childElementCount) return;
+  el.dataset.rate = sig;
+  const on = baseRate !== 1;
+  el.innerHTML =
+    `<button class="qbtn ${on ? 'on' : ''}" onclick="toggleR(event)" aria-label="播放速率" title="播放速率">${baseRate}× ⌃</button>` +
+    '<div class="qmenu">' + SPEEDS.map(s =>
+      `<button class="${s === baseRate ? 'on' : ''}" onclick="setSpeed(${s})">${s}×</button>`).join('') + '</div>';
+}
+function toggleR(e) {
+  if (e) e.stopPropagation();
+  const el = document.getElementById('rsel'); if (el) el.classList.toggle('open');
+}
 function closeQ() {
-  ['qsel', 'expq', 'bsel'].forEach(id => { const el = document.getElementById(id); if (el) el.classList.remove('open'); });
+  ['qsel', 'expq', 'bsel', 'rsel'].forEach(id => { const el = document.getElementById(id); if (el) el.classList.remove('open'); });
 }
 document.addEventListener('click', closeQ);
 function setQuality(q) {
@@ -5183,10 +5244,20 @@ function toggleDetail() {
   const open = r.classList.toggle('open');
   if (open) renderSegmentButtons(); else byId('clipbar').classList.remove('show');
   b.setAttribute('aria-expanded', String(open));
+  const cdb = document.getElementById('clip-detail-btn');
+  if (cdb) cdb.setAttribute('aria-expanded', String(open));
   const label = b.querySelector('.ic-fold-t');
   if (label) label.textContent = open ? '收起片段详情' : '片段详情';
   else b.textContent = open ? '收起片段详情' : '片段详情';
   layoutPlayer();
+}
+/* 隐藏所有浮动画面信息 (行车信息条/控制条/顶栏等), 仅保留恢复按钮; 键盘快捷键在 document 级绑定, 不受影响 */
+function toggleUiHide() {
+  const p = byId('player');
+  if (!p) return;
+  const hidden = p.classList.toggle('ui-hidden');
+  if (hidden) closeQ();
+  if (typeof layoutPlayer === 'function') layoutPlayer();
 }
 function fmtName(n) {
   const m = (n || '').match(/^(\d{4})-(\d{2})-(\d{2})_(\d{2})-(\d{2})/);
@@ -6222,9 +6293,11 @@ async function openPlayer(ev, live = false, camera = '', clipName = '') {
   libraryCat = live ? 'RecentClips' : currentCat;
   playerRecording = ev ? {cat:libraryCat, name:ev.name, clips:ev.clips || [ev.name], locked:!!ev.locked, lock_unknown:!!ev.lock_unknown, label:evTime(ev)} : null;
   updateRecordingActions();
-  curQ = localStorage.getItem(live ? 'tsfliveq' : 'tsfq3') || (live && localStorage.getItem('tsfq3')) || defaultQualityFor();
+  // 局域网访问一律原画 (不转码, 加载最快), 不沿用外网时保存的画质
+  curQ = localAddress ? 'orig' : (localStorage.getItem(live ? 'tsfliveq' : 'tsfq3') || (live && localStorage.getItem('tsfq3')) || defaultQualityFor());
   if (!Q_LIST.some(([q]) => q === curQ)) curQ = defaultQualityFor();
   renderQSel();
+  renderRSel();
   if (firstOpen) {
     // 从已经向下滚动的列表进入播放器时, sticky 顶栏可能不在视口顶部;
     // 先把页面滚回顶部 (列表此时即将隐藏, 返回时再滚回 listScroll)。
@@ -6295,7 +6368,21 @@ function cameraBar() {
   const bar = byId('cambar');
   bar.replaceChildren();
   bar.classList.toggle('show', allCameras.length > 1);
+  const hasLP = allCameras.includes('left_pillar');
+  let folderInserted = false;
   for (const cam of [...allCameras, 'all']) {
+    // 左前翼旁边放「事件文件夹」按钮; 无 left_pillar (4 路) 时放最前
+    if (!folderInserted && (hasLP ? cam === 'left_pillar' : true)) {
+      const ef = document.createElement('button');
+      ef.type = 'button';
+      ef.className = 'cam-act cam-folder';
+      ef.title = '事件文件夹';
+      ef.setAttribute('aria-label', '事件文件夹');
+      ef.innerHTML = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-folder"/></svg>';
+      ef.onclick = openEventFolder;
+      bar.append(ef);
+      folderInserted = true;
+    }
     const button = document.createElement('button');
     button.textContent = cam === 'all' ? t('全览') : camLabel(cam);
     button.classList.toggle('on', cam === camSel);
@@ -6304,6 +6391,33 @@ function cameraBar() {
     button.onclick = () => setCam(cam);
     bar.append(button);
   }
+  // 全览后面放「行驶信息条折叠」图标按钮, 默认展开
+  const tc = document.createElement('button');
+  tc.type = 'button';
+  tc.className = 'cam-act cam-tel-toggle';
+  tc.id = 'cambar-tel-toggle';
+  tc.title = '折叠行驶信息条';
+  tc.setAttribute('aria-label', '折叠行驶信息条');
+  tc.innerHTML = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  tc.onclick = toggleTelhudCollapse;
+  bar.append(tc);
+  syncCamTelToggle();
+}
+function syncCamTelToggle() {
+  const tc = document.getElementById('cambar-tel-toggle');
+  const hud = byId('telhud');
+  if (!tc || !hud) return;
+  const collapsed = hud.classList.contains('collapsed');
+  tc.setAttribute('aria-pressed', String(collapsed));
+  tc.title = collapsed ? '展开行驶信息条' : '折叠行驶信息条';
+  const p = tc.querySelector('path');
+  if (p) p.setAttribute('d', collapsed ? 'M6 15l6-6 6 6' : 'M6 9l6 6 6-6');
+}
+function openEventFolder() {
+  if (!playerRecording) return;
+  openPanel('files');
+  switchArea('archive');
+  refreshFiles('/archive/' + playerRecording.cat + '/' + encodeURIComponent(playerRecording.name));
 }
 
 function setCam(cam) {
@@ -7332,6 +7446,7 @@ function toggleTelhudCollapse() {
     }
   }
   try { localStorage.setItem('tsf-telhud-collapsed', collapsed ? '1' : '0'); } catch (e) {}
+  syncCamTelToggle();
   layoutPlayer();
   if (!collapsed) requestAnimationFrame(() => { layoutTelhud(); syncTelWidth(); });
 }
@@ -7340,8 +7455,8 @@ function toggleTelhudCollapse() {
   if (!hud) return;
   let saved = null;
   try { saved = localStorage.getItem('tsf-telhud-collapsed'); } catch (e) {}
-  // 未设置过: 移动端默认折叠, 避免行驶条突然跳出顶动画面控制造成误触; 用户选择后记住
-  const collapsed = saved === null ? matchMedia('(max-width:640px)').matches : saved === '1';
+  // 未设置过: 默认展开行驶信息条 (与全览后的折叠按钮初始状态一致); 用户折叠后记住
+  const collapsed = saved === '1';
   if (collapsed) hud.classList.add('collapsed');
   const btn = byId('th-collapse');
   if (btn) {
@@ -8076,8 +8191,7 @@ function updateControls() {
   const playing = wantedPlay && !atEnd;
   byId('ppicon').setAttribute('href', playing ? '#i-pause' : '#i-play');
   byId('ppbtn').setAttribute('aria-label', playing ? '暂停' : '播放');
-  const spd = byId('spdsel');
-  if (spd && Number(spd.value) !== baseRate) spd.value = String(baseRate);
+  renderRSel();
   if (!curClips.length) return;
   const wall = currentClip().start + clipOffset;
   const {start, end} = timelineBounds();
@@ -8350,6 +8464,7 @@ function setSpeed(r) {
   applyRate(baseRate);
   updateControls();
   updateHoldHints();
+  renderRSel();
   flashPlayer(baseRate + '×');
   try { localStorage.setItem('tsf-speed', String(baseRate)); } catch (e) {}
 }
@@ -8479,7 +8594,7 @@ function closePlayer() {
   closePlayback(); liveMode = false; liveView = 'all';
   byId('vgrid').replaceChildren();
   byId('telhud').classList.remove('show');
-  byId('player').classList.remove('open', 'expanded', 'library-open', 'force-landscape');
+  byId('player').classList.remove('open', 'expanded', 'library-open', 'force-landscape', 'ui-hidden');
   syncScreenBtnIcon();
   byId('livep').hidden = true;
   document.body.classList.remove('watching');
@@ -9783,7 +9898,7 @@ function playSave() {
     body: JSON.stringify({quality})}).then(r => r.json()).then(j => {
     if (!j.ok) throw Error(j.msg || '保存失败');
     remoteQuality = quality;
-    try { if (!localStorage.getItem('tsfq3')) { curQ = defaultQualityFor(); renderQSel(); } } catch (e) {}
+    try { if (localAddress || !localStorage.getItem('tsfq3')) { curQ = defaultQualityFor(); renderQSel(); } } catch (e) {}
     if (msg) msg.textContent = quality === 'orig'
       ? '已保存：外网也播放原画（不预热缓存）。'
       : '已保存：外网默认 ' + quality + '，后台会按此画质预热哨兵/保存事件。';
