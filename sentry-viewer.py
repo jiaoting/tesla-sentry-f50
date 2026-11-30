@@ -541,7 +541,7 @@ SOCK_TIMEOUT = 30               # 单连接读写超时秒数, 防慢连接长�
 # 升级方式: 从 GitHub 仓库拉 version.json (清单) 比对版本号, 再下 sentry-viewer.py 覆盖本机文件并重启。
 # 国内直连 raw.githubusercontent 与 fastly/testingcf.jsdelivr 会被 RST 或 TLS 干扰 (实测 1 秒内断开),
 # 下面这几个是逐个实测能通的 (数字为实测耗时); 全部并发竞速, 任一可用即可, 抖动时互相补位。
-APP_VERSION = "2026.11.30.033"
+APP_VERSION = "2026.12.01.001"
 VIEWER_BUILD = APP_VERSION
 OTA_REPOS = ["jiaoting/tesla-sentry-f50"]   # 仅保留作者仓库, 分支仍可选择
 OTA_DEFAULT_REPO = OTA_REPOS[0]
@@ -3874,19 +3874,41 @@ body.settings-open { overflow:hidden; }
 #clip-detail-btn, #rsel, .ui-ctrl { display:none; }
 .ui-ctrl { position:absolute; z-index:9; border-radius:50%; padding:0; width:40px; height:40px; }
 .ui-hide-btn, .ui-restore-btn { top:8px; right:8px; }
-.ui-restore-btn { opacity:.3; }
+.ui-restore-btn { opacity:1; }
 .player.mobile-fs .ui-hide-btn { display:inline-flex; }
+.player.mobile-fs.ui-telemetry-only .ui-hide-btn,
 .player.mobile-fs.ui-hidden .ui-hide-btn { display:none; }
+.player.mobile-fs.ui-telemetry-only .ui-restore-btn,
 .player.mobile-fs.ui-hidden .ui-restore-btn { display:inline-flex; }
-.player.mobile-fs.ui-hidden .video-toolbar,
+.player.mobile-fs.ui-telemetry-only .transport,
 .player.mobile-fs.ui-hidden .transport,
+.player.mobile-fs.ui-telemetry-only .infocard,
 .player.mobile-fs.ui-hidden .infocard,
+.player.mobile-fs.ui-telemetry-only .ptop,
 .player.mobile-fs.ui-hidden .ptop,
+.player.mobile-fs.ui-telemetry-only .tpanel,
 .player.mobile-fs.ui-hidden .tpanel,
+.player.mobile-fs.ui-telemetry-only .fs-ui,
 .player.mobile-fs.ui-hidden .fs-ui,
+.player.mobile-fs.ui-telemetry-only .vcell .clabel,
 .player.mobile-fs.ui-hidden .vcell .clabel,
+.player.mobile-fs.ui-telemetry-only .vcell .czoom-tools,
 .player.mobile-fs.ui-hidden .vcell .czoom-tools { display:none !important; }
-.player.mobile-fs .telhud { background:rgba(20,24,29,.7); }
+.player.mobile-fs.ui-telemetry-only .cambar,
+.player.mobile-fs.ui-telemetry-only .telhud button { display:none !important; }
+.player.mobile-fs.ui-hidden .video-toolbar { display:none !important; }
+.player.mobile-fs .video-toolbar { justify-content:center; }
+.player.mobile-fs .telhud { margin-inline:auto; justify-content:center; background:rgba(20,24,29,.2); }
+.player.mobile-fs .telhud .th-line { justify-content:center; }
+.player.mobile-fs .telmore { background:rgba(20,24,29,.2); }
+.player.mobile-fs .playtools button,
+.player.mobile-fs .playtools select,
+.player.mobile-fs .qmenu,
+.player.mobile-fs .bpop,
+.player.mobile-fs .cambar button,
+.player.mobile-fs .th-fold,
+.player.mobile-fs .fs-btn { background:rgba(20,24,29,.2) !important; backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); }
+.player.mobile-fs.force-landscape .transport { background:rgba(0,0,0,.2); }
 /* 左：详情/锁定/删除/导出；中：播放；右：亮度/截屏/画质/速率/返回。 */
 .player.mobile-fs .playtools { position:relative; display:flex !important; flex-wrap:wrap; align-items:center; justify-content:flex-start; gap:3px; }
 .player.mobile-fs .playtools .viewtools { display:contents; }
@@ -3908,7 +3930,15 @@ body.settings-open { overflow:hidden; }
 .player.mobile-fs .transport .playback-help .ph-line { flex-shrink:0; }
 /* 强制横屏时详情以竖屏相同样式显示在控制条上方，不挤压画面。 */
 .player.mobile-fs.force-landscape .infocard { display:none !important; }
-.player.mobile-fs.force-landscape.detail-open .infocard { display:block !important; position:absolute; z-index:7; left:8px; right:8px; bottom:var(--detail-bottom,120px); max-height:38vh; overflow-y:auto; margin:0; padding:8px 10px; background:var(--panel); border:1px solid var(--line); border-radius:8px; box-shadow:0 8px 28px rgba(0,0,0,.3); }
+.player.mobile-fs.force-landscape.detail-open .infocard { display:block !important; position:absolute; z-index:7; left:8px; right:8px; bottom:var(--detail-bottom,120px); max-height:38vh; overflow-y:auto; margin:0; padding:8px 10px; background:rgba(20,24,29,.2); border:1px solid var(--line); border-radius:8px; box-shadow:0 8px 28px rgba(0,0,0,.3); backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); }
+@media (max-width:640px) {
+  /* 整条折叠由全览后的方向盘按钮负责，详情固定在信息条右上角。 */
+  .th-collapse { display:none !important; }
+  .telhud .th-fold { position:absolute; z-index:3; top:4px; right:4px; }
+  .telhud.wrap .th-line-main { padding-right:36px; }
+  .telhud:not(.wrap) { padding-right:42px; }
+  .telhud.collapsed .th-fold { display:none; }
+}
 .fs-toast { position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); background:rgba(0,0,0,.78); color:#fff; padding:6px 12px; border-radius:8px; font-size:13px; z-index:8; }
 @media (max-width:1199px) {
   .app-header { padding-inline:18px; gap:10px; }
@@ -4252,9 +4282,9 @@ body.settings-open { overflow:hidden; }
         <div class="th-line th-line-rest">
           <div class="th-acc" id="th-acc" title="前后加速度"><span class="th-bar"><i id="th-bar"></i></span><span class="th-acct" id="th-acct">定速</span></div>
           <span class="th-place" title="地址定位"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0z"/><circle cx="12" cy="10" r="2.5"/></svg><span id="th-loc">—</span></span>
-          <button class="th-fold" id="th-fold" type="button" onclick="toggleTelRows()" aria-expanded="false" aria-controls="telmore" aria-label="展开详细数据" title="详细数据"><svg class="th-fold-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9.5l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="th-fold-t">详情</span></button>
         </div>
         <button class="th-collapse" id="th-collapse" type="button" onclick="toggleTelhudCollapse()" aria-expanded="true" aria-label="收起行驶数据" title="收起行驶数据"><span class="th-collapse-pill"><svg class="th-collapse-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 14.5l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="th-collapse-t">收起</span></span></button>
+        <button class="th-fold" id="th-fold" type="button" onclick="toggleTelRows()" aria-expanded="false" aria-controls="telmore" aria-label="展开详细数据" title="详细数据"><svg class="th-fold-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9.5l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="th-fold-t">详情</span></button>
       </div>
       <div class="telmore" id="telmore"><div id="th-rows"></div></div>
     </div>
@@ -4287,7 +4317,7 @@ body.settings-open { overflow:hidden; }
       <div class="playtools">
         <div class="playback-help"><div class="ph-line ph-gallery"><span class="ph-kb-t">全览</span><span class="ph-key">单击画面进入单路</span><span class="ph-key">各摄像头右键单击/双击进入</span></div><div class="ph-line ph-single"><span class="ph-kb-t">画面</span><span class="ph-key">单击播放/暂停</span><span class="ph-key">长按<span class="ph-hold-rate">3</span>×快进</span><span class="ph-key">长按后左拖减慢 / 右拖加快</span></div><div class="ph-line ph-single"><span class="ph-kb-t">鼠标</span><span class="ph-key">右键单/双击 放大/缩小</span><span class="ph-key">按住右键拖动查看</span></div><div class="ph-line"><span class="ph-kb-t">键盘</span><span class="ph-key">空格播放/暂停</span><span class="ph-key">长按<span class="ph-hold-rate">3</span>×快进</span><span class="ph-key">←→1s</span><span class="ph-key">↑↓10s</span></div></div>
         <div class="shuttle"><button id="skip-back" aria-label="回退十秒">−10s</button><button id="skip-back-one" aria-label="回退一秒">−1s</button><button id="ppbtn" aria-label="播放"><svg class="ic" aria-hidden="true" focusable="false"><use id="ppicon" href="#i-play"/></svg></button><button id="skip-next-one" aria-label="前进一秒">+1s</button><button id="skip-next" aria-label="前进十秒">+10s</button></div>
-        <div class="viewtools"><button id="clip-detail-btn" class="pdl" onclick="toggleDetail()" aria-label="片段详情" aria-expanded="false" title="片段详情"><svg class="ic"><use href="#i-info"/></svg></button><button id="record-lock" disabled onclick="manageRecording('lock')" aria-pressed="false" title="锁定"><svg class="ic"><use href="#i-lock"/></svg><span>锁定</span></button><button id="record-delete" class="delbtn" disabled onclick="manageRecording('delete')" title="删除"><svg class="ic"><use href="#i-trash"/></svg><span>删除</span></button><button class="pdl" onclick="openExport()" title="导出"><svg class="ic"><use href="#i-download"/></svg></button><div class="qsel" id="bsel"><button class="qbtn" id="bbtn" title="画面亮度 1–4×" aria-label="画面亮度" aria-expanded="false" onclick="toggleBright(event)"><svg class="ic"><use href="#i-sun"/></svg></button><div class="bpop" id="bpop" onclick="event.stopPropagation()"><output id="bval">1.0×</output><div class="bslider"><input type="range" id="brange" min="1" max="4" step="0.1" value="1" aria-label="画面亮度" oninput="onBrightInput(this.value)" onchange="flashBright()"></div><button type="button" class="breset" onclick="setBright(1)">复位</button></div></div><button id="shotbtn" title="截屏下载" aria-label="截屏下载" onclick="captureFrame()"><svg class="ic"><use href="#i-camera"/></svg></button><div class="qsel" id="qsel"></div><select id="spdsel" aria-label="播放速度" title="播放速度" onchange="setSpeed(Number(this.value))"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="3">3×</option><option value="4">4×</option><option value="8">8×</option><option value="16">16×</option></select><div class="qsel" id="rsel"></div><button id="screenbtn" aria-label="全屏" title="全屏"><svg class="ic" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/></svg></button></div>
+        <div class="viewtools"><button id="clip-detail-btn" class="pdl" onclick="toggleDetail()" aria-label="片段详情" aria-expanded="false" title="片段详情"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.2v.2"/></svg></button><button id="record-lock" disabled onclick="manageRecording('lock')" aria-pressed="false" title="锁定"><svg class="ic"><use href="#i-lock"/></svg><span>锁定</span></button><button id="record-delete" class="delbtn" disabled onclick="manageRecording('delete')" title="删除"><svg class="ic"><use href="#i-trash"/></svg><span>删除</span></button><button class="pdl" onclick="openExport()" title="导出"><svg class="ic"><use href="#i-download"/></svg></button><div class="qsel" id="bsel"><button class="qbtn" id="bbtn" title="画面亮度 1–4×" aria-label="画面亮度" aria-expanded="false" onclick="toggleBright(event)"><svg class="ic"><use href="#i-sun"/></svg></button><div class="bpop" id="bpop" onclick="event.stopPropagation()"><output id="bval">1.0×</output><div class="bslider"><input type="range" id="brange" min="1" max="4" step="0.1" value="1" aria-label="画面亮度" oninput="onBrightInput(this.value)" onchange="flashBright()"></div><button type="button" class="breset" onclick="setBright(1)">复位</button></div></div><button id="shotbtn" title="截屏下载" aria-label="截屏下载" onclick="captureFrame()"><svg class="ic"><use href="#i-camera"/></svg></button><div class="qsel" id="qsel"></div><select id="spdsel" aria-label="播放速度" title="播放速度" onchange="setSpeed(Number(this.value))"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="3">3×</option><option value="4">4×</option><option value="8">8×</option><option value="16">16×</option></select><div class="qsel" id="rsel"></div><button id="screenbtn" aria-label="全屏" title="全屏"><svg class="ic" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/></svg></button></div>
       </div>
       <div id="livep" class="watch-live" hidden>
         <div class="live-row"><span id="lv-status"></span><button type="button" class="live-info" aria-label="间隔说明" onclick="this.classList.toggle('open')" data-tip="「间隔」是自动检查新片段的频率：间隔越短，新片段出现得越快，也更耗流量；选「仅手动」后只有点「立即更新」才会刷新。">i</button><button id="lv-back" onclick="backToLatest()">回到最新</button>
@@ -5246,12 +5276,30 @@ function syncMobileFsDetail() {
   const tr = p.querySelector('.transport');
   p.style.setProperty('--detail-bottom', ((tr ? tr.offsetHeight : 100) + 12) + 'px');
 }
+function syncUiViewButton() {
+  const p = byId('player'), hud = byId('telhud');
+  const state = p.classList.contains('ui-telemetry-only') ? 1 : p.classList.contains('ui-hidden') ? 2 : 0;
+  const hasTel = !!hud && hud.classList.contains('show');
+  const label = state === 0 ? (hasTel ? '隐藏图标，仅显示行驶信息' : '隐藏所有图标') : state === 1 ? '隐藏所有图标' : '开启所有图标';
+  ['ui-hide-btn', 'ui-restore-btn'].forEach(id => {
+    const b = byId(id); if (!b) return;
+    b.title = label; b.setAttribute('aria-label', label);
+  });
+}
 function toggleUiHide(e) {
   if (e) { e.stopPropagation(); e.preventDefault(); }
-  const p = byId('player');
-  p.classList.toggle('ui-hidden');
-  closeQ();
-  layoutPlayer();
+  const p = byId('player'), hud = byId('telhud');
+  if (p.classList.contains('ui-telemetry-only')) {
+    p.classList.remove('ui-telemetry-only'); p.classList.add('ui-hidden');
+  } else if (p.classList.contains('ui-hidden')) {
+    p.classList.remove('ui-hidden');
+  } else {
+    if (hud && hud.classList.contains('show')) {
+      hud.classList.remove('collapsed'); syncCamTelToggle();
+      p.classList.add('ui-telemetry-only');
+    } else p.classList.add('ui-hidden');
+  }
+  closeQ(); syncUiViewButton(); layoutPlayer();
 }
 function toggleDetail() {
   const r = document.getElementById('ic-rows'), b = document.getElementById('ic-fold');
@@ -6383,49 +6431,31 @@ function cameraBar() {
     button.setAttribute('aria-pressed', String(cam === camSel));
     button.onclick = () => setCam(cam);
     bar.append(button);
-    if (cam === 'left_pillar') {
-      const folder = document.createElement('button');
-      folder.id = 'cam-event-folder';
-      folder.className = 'cam-act';
-      folder.type = 'button';
-      folder.title = t('事件文件夹');
-      folder.setAttribute('aria-label', t('事件文件夹'));
-      folder.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
-      folder.onclick = openEventFolder;
-      folder.disabled = liveMode;
-      bar.append(folder);
-    }
   }
-  const telToggle = document.createElement('button');
-  telToggle.id = 'cam-tel-toggle';
-  telToggle.className = 'cam-act';
-  telToggle.type = 'button';
-  telToggle.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>';
-  telToggle.onclick = toggleTelhudCollapse;
-  bar.append(telToggle);
   syncCamTelToggle();
 }
 
 function syncCamTelToggle() {
-  const b = byId('cam-tel-toggle');
-  if (!b) return;
-  const collapsed = !!byId('telhud')?.classList.contains('collapsed');
+  const bar = byId('cambar'), hud = byId('telhud');
+  if (!bar || !hud) return;
+  const wanted = matchMedia('(pointer:coarse)').matches && hud.classList.contains('show');
+  let b = byId('cam-tel-toggle');
+  if (!wanted) { if (b) b.remove(); return; }
+  if (!b) {
+    b = document.createElement('button');
+    b.id = 'cam-tel-toggle';
+    b.className = 'cam-act';
+    b.type = 'button';
+    b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.6"/><path d="M3.2 10.5h6M14.8 10.5h6M12 14.6V21"/></svg>';
+    b.onclick = toggleTelhudCollapse;
+    bar.append(b);
+  }
+  const collapsed = hud.classList.contains('collapsed');
   b.classList.toggle('collapsed', collapsed);
   const label = collapsed ? t('展开行驶信息') : t('折叠行驶信息');
   b.title = label;
   b.setAttribute('aria-label', label);
   b.setAttribute('aria-expanded', String(!collapsed));
-}
-
-function openEventFolder() {
-  if (!cur || liveMode) { showToast(t('实时记录没有独立事件文件夹')); return; }
-  const folder = [...libraryEvents, ...Object.values(libraryEventsByCat).flat()].find(e => e && e.name === cur.name) || cur;
-  const kind = folder.kind || ({sentry:'SentryClips', saved:'SavedClips', recent:'RecentClips'}[libraryCat]);
-  if (!kind || !folder.cat_path) { showToast(t('当前事件没有可打开的文件夹')); return; }
-  const parts = String(folder.cat_path).split('/');
-  const path = parts[0] === 'TeslaCam' ? [...parts, kind, folder.name].join('/') : [kind, folder.name].join('/');
-  const next = window.open(`/usb-browser/?path=${encodeURIComponent(path)}`, '_blank');
-  if (!next) showToast(t('浏览器拦截了事件文件夹窗口，请允许弹出窗口后重试'));
 }
 
 function setCam(cam) {
@@ -7264,7 +7294,7 @@ function loadTelemetry(url, meta) {
   const p = document.getElementById('tpanel'), card = document.getElementById('infocard');
   p.classList.remove('show', 'plain');
   const hud = document.getElementById('telhud');
-  if (hud) hud.classList.remove('show');
+  if (hud) { hud.classList.remove('show'); syncCamTelToggle(); }
   if (card) card.classList.remove('plain');
   p.classList.add('folded');
   document.getElementById('tp-fold').textContent = '展开详细数据 ⌄';
@@ -7315,7 +7345,7 @@ function showPlainPanel() {
   const p = document.getElementById('tpanel'), card = document.getElementById('infocard');
   p.classList.add('show', 'plain');
   const hud = document.getElementById('telhud');
-  if (hud) hud.classList.remove('show');
+  if (hud) { hud.classList.remove('show'); syncCamTelToggle(); }
   if (card) card.classList.add('plain');
   ['time', 'city', 'street', 'camera'].forEach(k => {
     const el = document.querySelector('#ic-rows > div[data-k="' + k + '"]');
@@ -7405,6 +7435,7 @@ function renderHud(f) {
     const hud = th('telhud');
     const firstShow = !hud.classList.contains('show');
     hud.classList.add('show');
+    syncCamTelToggle();
     // 不要逐帧移除/恢复 wrap：滚动播放页时重排会让后续详情按钮瞬移并造成误触。
     if (firstShow) layoutTelhud();
     syncTelWidth();
@@ -8589,7 +8620,7 @@ function closePlayback() {
 
 function closePlayer() {
   closeExport(); closeQ();
-  byId('player').classList.remove('ui-hidden', 'detail-open');
+  byId('player').classList.remove('ui-hidden', 'ui-telemetry-only', 'detail-open');
   if (!byId('player').classList.contains('open')) return;
   if (isFsMobile() || fsInline) {
     fsInlineCleanup(); // 还原 iOS 内联全屏给视频加的控件/滤镜/捏合监听
@@ -8791,7 +8822,8 @@ function syncForcedLandscape() {
   const mobileFs = matchMedia('(pointer:coarse)').matches &&
     (!!fe || player.classList.contains('expanded')) && !(fe && fe.tagName === 'VIDEO');
   player.classList.toggle('mobile-fs', mobileFs);
-  if (!mobileFs) player.classList.remove('ui-hidden');
+  if (!mobileFs) player.classList.remove('ui-hidden', 'ui-telemetry-only');
+  syncUiViewButton();
   // 系统播放器 (video 原生全屏) 自带横屏/控件, 不能旋转 #player, 否则退出后会残留布局
   if (fe && fe.tagName === 'VIDEO') { player.classList.remove('force-landscape'); return; }
   const fullscreen = !!fe || player.classList.contains('expanded');
