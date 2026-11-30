@@ -541,7 +541,7 @@ SOCK_TIMEOUT = 30               # 单连接读写超时秒数, 防慢连接长�
 # 升级方式: 从 GitHub 仓库拉 version.json (清单) 比对版本号, 再下 sentry-viewer.py 覆盖本机文件并重启。
 # 国内直连 raw.githubusercontent 与 fastly/testingcf.jsdelivr 会被 RST 或 TLS 干扰 (实测 1 秒内断开),
 # 下面这几个是逐个实测能通的 (数字为实测耗时); 全部并发竞速, 任一可用即可, 抖动时互相补位。
-APP_VERSION = "2026.11.30.031"
+APP_VERSION = "2026.11.30.032"
 VIEWER_BUILD = APP_VERSION
 OTA_REPOS = ["jiaoting/tesla-sentry-f50"]   # 仅保留作者仓库, 分支仍可选择
 OTA_DEFAULT_REPO = OTA_REPOS[0]
@@ -6254,7 +6254,8 @@ function updateRecordingActions() {
   remove.setAttribute('aria-disabled', String(!!reason || remove.disabled));
   lock.dataset.reason = remove.dataset.reason = reason;
   lock.setAttribute('aria-pressed', String(!!record?.locked));
-  lock.querySelector('span').textContent = record?.locked ? '解锁' : '锁定';
+  const lockLabel = lock.querySelector('span');
+  if (lockLabel) lockLabel.textContent = record?.locked ? '解锁' : '锁定';
   lock.title = reason || (record.locked ? '解除自动清理保护' : '锁定后不参与自动清理');
   remove.title = reason || (record.locked ? '请先解锁录像' : '删除整条录像的所有视角');
 }
