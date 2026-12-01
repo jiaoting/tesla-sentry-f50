@@ -1,5 +1,5 @@
 {
-  "version": "2026.12.01.015",
+  "version": "2026.12.01.016",
   "date": "2026-12-01",
   "files": [
     "storage_allocation.py",
@@ -15,6 +15,7 @@
     "source_url": "https://johnvansickle.com/ffmpeg/releases/ffmpeg-7.0.2-arm64-static.tar.xz"
   },
   "notes": [
-    "修复导出菜单画面预览不显示（上一版误删预览容器的渲染语句）"
+    "合成弹窗新增「后台合成」：关闭弹窗继续合成，完成后自动下载并提示",
+    "摄像头角标调整（左B柱右下、右B柱左下）；驾驶信息条宽度收窄、各项间距更均匀"
   ]
 }
