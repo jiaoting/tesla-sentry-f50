@@ -1,5 +1,5 @@
 {
-  "version": "2026.12.01.009",
+  "version": "2026.12.01.010",
   "date": "2026-12-01",
   "files": [
     "storage_allocation.py",
@@ -15,7 +15,7 @@
     "source_url": "https://johnvansickle.com/ffmpeg/releases/ffmpeg-7.0.2-arm64-static.tar.xz"
   },
   "notes": [
-    "视频导出改为 3 列×2 行六宫格（左前翼/前视/右前翼 · 左B柱/后视/右B柱），每路烧录白色摄像头名称，位置各不相同",
-    "导出可选叠加：左上角日期时间、位置、画面正上方居中的驾驶信息条（20% 透明）、信息条右侧详细数据"
+    "修正摄像头命名：B 柱相机（left/right_pillar）显示为「左B柱 / 右B柱」，翼子板相机（left/right_repeater）显示为「左前翼 / 右前翼」",
+    "播放器按钮与视频导出烧录的摄像头名称同步更正"
   ]
 }
