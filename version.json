@@ -1,5 +1,5 @@
 {
-  "version": "2026.12.01.010",
+  "version": "2026.12.01.011",
   "date": "2026-12-01",
   "files": [
     "storage_allocation.py",
@@ -15,7 +15,7 @@
     "source_url": "https://johnvansickle.com/ffmpeg/releases/ffmpeg-7.0.2-arm64-static.tar.xz"
   },
   "notes": [
-    "修正摄像头命名：B 柱相机（left/right_pillar）显示为「左B柱 / 右B柱」，翼子板相机（left/right_repeater）显示为「左前翼 / 右前翼」",
-    "播放器按钮与视频导出烧录的摄像头名称同步更正"
+    "导出水印重排：日期左上、位置右上（勾选详细数据时被取代）、左上/右上/正上/左下等新摄像头角标、驾驶信息条与详细数据横跨顶部画面",
+    "驾驶信息条样式对齐网页 HUD（AP/车速/km/h/挡位），详细数据顺序同网页，全部白色字体"
   ]
 }
