@@ -1,5 +1,5 @@
 {
-  "version": "2026.12.01.017",
+  "version": "2026.12.01.018",
   "date": "2026-12-01",
   "files": [
     "storage_allocation.py",
@@ -15,6 +15,7 @@
     "source_url": "https://johnvansickle.com/ffmpeg/releases/ffmpeg-7.0.2-arm64-static.tar.xz"
   },
   "notes": [
-    "修复移动端全屏播放时导出菜单、合成进度与提示不可见（全屏时浮层自动接入全屏元素）"
+    "修复「导出管理」加载失败（接口误注册到 HEAD 处理器，GET 返回 404）",
+    "移动端导出菜单层级提高到 950，不再被播放器控件或其他浮层遮挡"
   ]
 }
