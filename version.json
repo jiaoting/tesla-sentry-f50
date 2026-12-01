@@ -1,5 +1,5 @@
 {
-  "version": "2026.12.01.014",
+  "version": "2026.12.01.015",
   "date": "2026-12-01",
   "files": [
     "storage_allocation.py",
@@ -15,7 +15,6 @@
     "source_url": "https://johnvansickle.com/ffmpeg/releases/ffmpeg-7.0.2-arm64-static.tar.xz"
   },
   "notes": [
-    "驾驶信息条重排为：时速/档位/左转向/方向盘+智驾/右转向/刹车/油门/加速度条/位置，方向盘居中；详情行逐列对齐显示",
-    "预览同步新布局，日期字号维持缩小"
+    "修复导出菜单画面预览不显示（上一版误删预览容器的渲染语句）"
   ]
 }
