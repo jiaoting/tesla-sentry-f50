@@ -1,5 +1,5 @@
 {
-  "version": "2026.12.01.024",
+  "version": "2026.12.01.025",
   "date": "2026-12-01",
   "files": [
     "storage_allocation.py",
@@ -15,6 +15,7 @@
     "source_url": "https://johnvansickle.com/ffmpeg/releases/ffmpeg-7.0.2-arm64-static.tar.xz"
   },
   "notes": [
-    "取消导出预览的点击放大功能，恢复轻量面板"
+    "导出字号范围改为 70%–120%；左上角日期时间按可用宽度自动换行，必要时缩字号，避免遮挡信息条",
+    "信息条进一步紧贴收窄；刹车/油门增加与网页一致的图标"
   ]
 }
