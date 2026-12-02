@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.01.033",
-  "date": "2026-12-01",
+  "version": "2026.12.03.001",
+  "date": "2026-12-03",
   "files": [
     "storage_allocation.py",
     "storage_resize.py",
@@ -15,6 +15,7 @@
     "source_url": "https://johnvansickle.com/ffmpeg/releases/ffmpeg-7.0.2-arm64-static.tar.xz"
   },
   "notes": [
+    "修复「对比 VPU / CPU」失败：带查询参数的 POST 请求未匹配路由，返回 not found 导致前端解析报错",
     "修复带行车遥测的片段导出必定失败（水印脚本变量未定义），失败原因不再一律误报为缺少字体",
     "导出管理新增后台导出进度条与失败原因，完成后自动刷新列表",
     "播放界面摄像头切换标签与驾驶信息条等高（桌面 / 内嵌全屏 / 移动端全屏一致）",
