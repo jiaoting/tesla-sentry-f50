@@ -1,5 +1,5 @@
 {
-  "version": "2026.12.01.026",
+  "version": "2026.12.01.027",
   "date": "2026-12-01",
   "files": [
     "storage_allocation.py",
@@ -15,6 +15,6 @@
     "source_url": "https://johnvansickle.com/ffmpeg/releases/ffmpeg-7.0.2-arm64-static.tar.xz"
   },
   "notes": [
-    "取消驾驶详细信息；信息条等距紧贴，加速条按剩余空间拉长；右上角位置仅显示城市；字号范围 70%–100%"
+    "信息条统一 7px 间距并贴合内容，左右转向与方向盘对称；日期时间、位置与信息条同处一条水平线"
   ]
 }
