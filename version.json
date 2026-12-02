@@ -1,5 +1,5 @@
 {
-  "version": "2026.12.01.020",
+  "version": "2026.12.01.021",
   "date": "2026-12-01",
   "files": [
     "storage_allocation.py",
@@ -15,6 +15,7 @@
     "source_url": "https://johnvansickle.com/ffmpeg/releases/ffmpeg-7.0.2-arm64-static.tar.xz"
   },
   "notes": [
-    "导出设置中「文字透明度」「字体大小」滑杆移至「叠加合成水印」开关下方第一行"
+    "驾驶信息条改为紧凑排布，配色/药丸样式对齐网页 HUD，速度补 km/h 单位",
+    "驾驶详情与信息条联动：取消信息条时详情自动隐藏并置灰"
   ]
 }
