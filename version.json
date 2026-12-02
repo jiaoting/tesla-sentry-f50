@@ -1,5 +1,5 @@
 {
-  "version": "2026.12.01.022",
+  "version": "2026.12.01.023",
   "date": "2026-12-01",
   "files": [
     "storage_allocation.py",
@@ -15,6 +15,6 @@
     "source_url": "https://johnvansickle.com/ffmpeg/releases/ffmpeg-7.0.2-arm64-static.tar.xz"
   },
   "notes": [
-    "导出预览移入面板纵向布局：位于「选择要导出的画面」下方、「叠加合成水印」上方，占满整行"
+    "导出预览支持点击放大查看（居中大图弹层，ESC 或 ✕ 关闭）"
   ]
 }
