@@ -542,7 +542,7 @@ SOCK_TIMEOUT = 30               # 单连接读写超时秒数, 防慢连接长�
 # 升级方式: 从 GitHub 仓库拉 version.json (清单) 比对版本号, 再下 sentry-viewer.py 覆盖本机文件并重启。
 # 国内直连 raw.githubusercontent 与 fastly/testingcf.jsdelivr 会被 RST 或 TLS 干扰 (实测 1 秒内断开),
 # 下面这几个是逐个实测能通的 (数字为实测耗时); 全部并发竞速, 任一可用即可, 抖动时互相补位。
-APP_VERSION = "2026.12.01.021"
+APP_VERSION = "2026.12.01.022"
 VIEWER_BUILD = APP_VERSION
 OTA_REPOS = ["jiaoting/tesla-sentry-f50"]   # 仅保留作者仓库, 分支仍可选择
 OTA_DEFAULT_REPO = OTA_REPOS[0]
@@ -2312,7 +2312,10 @@ HTML = r"""<!DOCTYPE html>
 .player.mobile-fs .ic-rows,.player.mobile-fs .ic-rows .ick,.player.mobile-fs #th-rows,.player.mobile-fs #th-rows .k,.player.mobile-fs .tp-rows,.player.mobile-fs .tp-rows .k{color:#fff}
 .player.mobile-fs .clockline output,.player.mobile-fs .clockline>span,.player.mobile-fs #seek-hover{color:#fff}
 .grid-wrap,#grid{touch-action:pan-y}
-.player,.player button,.player .qbtn,.player .pdl{touch-action:manipulation}#clip-detail-btn[aria-pressed="true"]{background:var(--selected)!important;color:var(--accent)!important;border-color:var(--accent)!important}</style><script>
+.player,.player button,.player .qbtn,.player .pdl{touch-action:manipulation}#clip-detail-btn[aria-pressed="true"]{background:var(--selected)!important;color:var(--accent)!important;border-color:var(--accent)!important}
+#expprev{width:100%!important;flex:0 0 auto!important;margin:0 0 10px!important}
+.expp.expp-row{flex-direction:column!important}
+</style><script>
 /* 版本自检: 服务端升级后, 若当前页面仍是旧版本就自动重载 (看片时不打断, 最多 2 次防死循环) */
 (function () {
   var MY = "__APP_VER__";
@@ -2510,10 +2513,10 @@ HTML = r"""<!DOCTYPE html>
 </div>
 
 <div class="expp" id="expp">
-  <div class="expprev" id="expprev"></div>
   <div class="expp-main">
   <div class="expt">选择要导出的画面<button class="x" onclick="closeExport()">✕</button></div>
   <div id="expchks"></div>
+  <div class="expprev" id="expprev"></div>
   <div id="expwm-row" style="border-top:1px solid var(--line2);margin-top:6px;padding-top:4px">
     <label class="expitem" style="padding:4px"><input type="checkbox" id="expwm"><span style="font-weight:600">叠加合成水印</span></label>
     <div id="expwm-extra" style="padding:2px 4px 4px 24px">
