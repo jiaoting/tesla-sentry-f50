@@ -1,5 +1,5 @@
 {
-  "version": "2026.12.01.028",
+  "version": "2026.12.01.029",
   "date": "2026-12-01",
   "files": [
     "storage_allocation.py",
@@ -15,6 +15,6 @@
     "source_url": "https://johnvansickle.com/ffmpeg/releases/ffmpeg-7.0.2-arm64-static.tar.xz"
   },
   "notes": [
-    "修复导出管理中视频无法加载/下载：媒体接口改为正确的文件服务调用，支持 Range 与原始文件名下载"
+    "合成视频水印改为与预览同一套尺寸基准（1em = 格宽/22），字号、信息条高度与间距、图标大小、摄像头角标位置全部对齐预览"
   ]
 }

@@ -542,7 +542,7 @@ SOCK_TIMEOUT = 30               # 单连接读写超时秒数, 防慢连接长�
 # 升级方式: 从 GitHub 仓库拉 version.json (清单) 比对版本号, 再下 sentry-viewer.py 覆盖本机文件并重启。
 # 国内直连 raw.githubusercontent 与 fastly/testingcf.jsdelivr 会被 RST 或 TLS 干扰 (实测 1 秒内断开),
 # 下面这几个是逐个实测能通的 (数字为实测耗时); 全部并发竞速, 任一可用即可, 抖动时互相补位。
-APP_VERSION = "2026.12.01.028"
+APP_VERSION = "2026.12.01.029"
 VIEWER_BUILD = APP_VERSION
 OTA_REPOS = ["jiaoting/tesla-sentry-f50"]   # 仅保留作者仓库, 分支仍可选择
 OTA_DEFAULT_REPO = OTA_REPOS[0]
@@ -11151,14 +11151,11 @@ def _ass_wheel(cx, cy, r, seg=16):
 
 
 def _wm_ass_multi(fp, ss, dur, meta, size, cells, opts):
-    """多路合成导出用的水印字幕:
-    - 左上角: 日期时间
-    - 右上角: 位置信息 (独立开关, 显示到街道, 过长自动换行)
-    - 正上方: 驾驶信息条 (紧凑排布, 方向盘为轴居中, 颜色/样式对齐网页 HUD)
-      时速(km/h) / 挡位 / 左转向 / [方向盘] / 右转向 / 刹车 / 油门 / 加速度条
-    - 信息条下方: 驾驶详情, 逐元素对齐; 信息条关闭时详情同步隐藏
-    - 每路画面内: 摄像头中文名称
-    - opts: alpha 文字不透明度(0~1), fsc 字号缩放
+    """多路合成导出用的水印字幕 (尺寸与网页预览 1em 对齐):
+    - 左上角: 日期时间 | 右上角: 城市 | 正上方: 驾驶信息条
+    - 信息条: 时速(km/h) / 挡位 / 左转向 / [方向盘] / 右转向 / 刹车 / 油门 / 加速度条
+    - 每路画面内: 摄像头名称
+    - opts: alpha 文字不透明度, fsc 字号缩放
     """
     if not _wm_font():
         return None
@@ -11184,39 +11181,40 @@ def _wm_ass_multi(fp, ss, dur, meta, size, cells, opts):
     except (TypeError, ValueError):
         alpha = 1.0
     TA = "%02X" % int(round(255 * (1 - alpha)))
-    s = min(H / 720.0, W / 1280.0) * fsc
+
+    # 预览 1em = 单格宽 / 22 (预览字号 = 格宽/22, 列数随画面数量变化)
+    _cw = int((cells or [{}])[0].get("w") or (W / 3.0))
+    u = _cw / 22.0 * fsc
     narrow = W < 560
-    if narrow:
-        s = max(s, 0.72 * fsc)
+    f_date = max(7, int(round(0.78 * u)))
+    f_loc = f_date
+    f_bar = max(7, int(round(0.74 * u)))      # 信息条基础字号
+    f_num = max(9, int(round(1.10 * u)))      # 时速数字
+    f_unit = max(6, int(round(0.49 * u)))     # km/h
+    f_pill = max(7, int(round(0.61 * u)))     # 药丸文字
+    pad = max(6, int(round(0.012 * W)))       # 左右边距 1.2%
+    top = max(4, int(round(0.014 * H)))       # 顶部 1.4%
+    bar_h = max(12, int(round(1.35 * u)))
+    pill_h = max(10, int(round(0.91 * u)))
+    R = max(5, int(round(0.30 * u)))
+    g = 0.30 * f_bar                          # 元素间距 .3em
+    padx = 0.50 * f_bar                       # 底板内边距 .5em
 
     show_t = bool(opts.get("time", True))
     show_l = bool(opts.get("loc", True))
     show_b = bool(opts.get("bar", True))
-    show_d = False
 
-    f_date = max(8, int(round(11 * s)))
-    f_loc = max(8, int(round(12 * s)))
-    f_bar = max(9, int(round(12 * s)))
-    f_det = max(7, int(round(9 * s)))
-    f_num = max(11, int(round(17 * s)))
-    pad = int(round(12 * s))
-    top = int(round(8 * s))
-    bar_h = int(round(28 * s))
-    R = int(round(9 * s))
-    det_dy = int(round(9 * s))
-
-    # 网页 HUD 配色
     C_WHITE = "&H00FFFFFF&"
     C_DIM = "&H00B9C0C7&"
     C_TRI_OFF = "&H005F544A&"
-    C_TRI_ON = "&H0023A6F5&"   # #f5a623
-    C_GEAR = "&H0059C734&"     # #34c759
-    C_BRK = "&H003A45FF&"      # #ff453a
+    C_TRI_ON = "&H0023A6F5&"
+    C_GEAR = "&H0059C734&"
+    C_BRK = "&H003A45FF&"
     C_BRK_OFF = "&H00352F2A&"
-    C_THR = "&H00E07A1F&"      # #1f7ae0
-    C_AP_ON = "&H00F67C2F&"    # #2f7cf6
-    C_AP_OFF = "&H00302823&"
+    C_THR = "&H00E07A1F&"
+    C_AP_ON = "&H00F67C2F&"
     C_TRACK = "&H00453F3A&"
+    C_ACC_OFF = "&H00A5998E&"
     C_ACC = "&H0059C734&"
     C_DEC = "&H003A45FF&"
 
@@ -11228,46 +11226,37 @@ def _wm_ass_multi(fp, ss, dur, meta, size, cells, opts):
         return "%d:%02d:%05.2f" % (int(n // 3600), int(n % 3600 // 60), n % 60)
 
     def tw(t, fs):
-        """估算文本宽度: 中文按 1 字宽, 西文按 0.56 字宽"""
         w = 0.0
         for ch in str(t):
             w += fs * (0.56 if ord(ch) < 128 else 1.0)
         return w
 
-    g = 4 * s                      # 元素间距 (紧贴)
-    wr = max(6, int(round(R * 0.85)))
-    ico = 11 * s                   # 刹车/油门图标宽度
-    spd_w = tw("888", f_num) + 2 * s + tw("km/h", f_det)
-    gear_w = tw("D", f_bar) + 12 * s
-    tri_w = f_bar * 1.05
-    wheel_w = wr * 2 + 4 * s + tw("888° TACC", f_det + 1)
-    brk_w = ico + 3 * s + tw("刹车", f_det + 1) + 12 * s
-    thr_w = ico + 3 * s + tw("100%", f_det + 1) + 12 * s
-    acc_min = 24 * s + tw("-9.9", f_det) + 3 * s
-    acc_w = acc_min
+    wr = 0.32 * u                  # 方向盘半径 (预览 svg 1.05em)
+    ico = 0.58 * u                 # 刹车/油门图标位宽 (svg .95em)
+    spd_gap = 0.18 * f_bar
+    spd_w = tw("888", f_num) + spd_gap + tw("km/h", f_unit)
+    gear_w = tw("D", f_pill) + 0.9 * f_pill
+    tri_w = tw("◀", f_bar)
+    wheel_w = wr * 2 + 0.10 * u + tw("888° TACC", f_pill)
+    brk_w = ico + 0.08 * u + tw("刹车", f_pill) + 0.9 * f_pill
+    thr_w = ico + 0.08 * u + tw("100%", f_pill) + 0.9 * f_pill
+    acc_w = max(2.0 * u, 5.2 * f_bar)          # 预览 .pv-acc 固定 5.2em
 
     cx = W / 2.0
     yc = float(top) + bar_h / 2.0
-    det_yc = float(top) + bar_h + det_dy
 
-    # 左: 时速, 挡位, 左转向 (自方向盘向左依次排开); 右: 右转向, 刹车, 油门, 加速度
     x_spd = cx - wheel_w / 2 - g - tri_w - g - gear_w - g - spd_w / 2
     x_gear = cx - wheel_w / 2 - g - tri_w - g - gear_w / 2
     x_tl = cx - wheel_w / 2 - g - tri_w / 2
     x_tr = cx + wheel_w / 2 + g + tri_w / 2
     x_brk = cx + wheel_w / 2 + g + tri_w + g + brk_w / 2
     x_thr = cx + wheel_w / 2 + g + tri_w + g + brk_w + g + thr_w / 2
-    # 加速条可拉长到右上角位置信息之前, 不遮挡
-    loc_guard = (tw(loc, f_loc) + 14 * s) if (show_l and loc) else 0
-    acc_room = (W - pad - loc_guard) - (x_thr + thr_w / 2 + g) - 8 * s
-    acc_w = max(acc_min, min(max(acc_min, acc_room), 130 * s))
+
     x_acc = x_thr + thr_w / 2 + g + acc_w / 2
 
-    # 底板贴合内容两端, 左右各留 padx, 避免出现很宽的空
-    padx = 10 * s
     bar_l = x_spd - spd_w / 2 - padx
     bar_r = x_acc + acc_w / 2 + padx
-    half = max(cx - bar_l, bar_r - cx)
+
 
     lines = [
         "[Script Info]", "ScriptType: v4.00+", "PlayResX: %d" % W, "PlayResY: %d" % H,
@@ -11278,7 +11267,7 @@ def _wm_ass_multi(fp, ss, dur, meta, size, cells, opts):
         "Alignment, MarginL, MarginR, MarginV, Encoding",
         "Style: Wm,Noto Sans SC,%d,&H00FFFFFF,&H00FFFFFF,&H78000000,&H60000000,1,0,0,0,100,100,0,0,1,1,1,7,0,0,0,1" % f_date,
         "Style: WmP,Noto Sans SC,%d,&H00FFFFFF,&H00FFFFFF,&H40000000,&H00000000,1,0,0,0,100,100,0,0,1,1,0,5,0,0,0,1" % f_bar,
-        "Style: WmV,Noto Sans SC,%d,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1" % f_det,
+        "Style: WmV,Noto Sans SC,%d,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1" % f_unit,
         "",
         "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
     ]
@@ -11297,35 +11286,36 @@ def _wm_ass_multi(fp, ss, dur, meta, size, cells, opts):
         lines.append("Dialogue: 2,%s,%s,Wm,,0,0,0,,{\\an%d\\pos(%d,%d)\\fs%d\\1c%s\\alpha&H%s&}%s"
                      % (ts(a), ts(b), an, int(px), int(py), fs, C_WHITE, TA, body))
 
-    # ---- 每路画面摄像头名称 ----
+    # ---- 每路画面摄像头名称 (预览: 字 .82em, 边距 6% / 5%) ----
+    f_cam = max(7, int(round(0.82 * u)))
     for c in (cells or []):
         label = c.get("label") or ""
         if not label:
             continue
         ccx, ccy, cw, ch = int(c["x"]), int(c["y"]), int(c["w"]), int(c["h"])
-        fs = max(9, int(round(min(cw, ch) / 18.0 * fsc)))
-        pd = int(round(fs * 0.7))
+        ox = int(round(cw * 0.06))
+        oy = int(round(ch * 0.05))
         key = c.get("pos") or "bl"
         if key == "tr":
-            an, px, py = 9, ccx + cw - pd, ccy + pd
+            an, px, py = 9, ccx + cw - ox, ccy + oy
         elif key == "tl":
-            an, px, py = 7, ccx + pd, ccy + pd
+            an, px, py = 7, ccx + ox, ccy + oy
         elif key == "tc":
-            an, px, py = 8, ccx + cw // 2, ccy + pd
+            an, px, py = 8, ccx + cw // 2, ccy + oy
         elif key == "br":
-            an, px, py = 3, ccx + cw - pd, ccy + ch - pd
+            an, px, py = 3, ccx + cw - ox, ccy + ch - oy
         elif key == "bc":
-            an, px, py = 2, ccx + cw // 2, ccy + ch - pd
+            an, px, py = 2, ccx + cw // 2, ccy + ch - oy
         else:
-            an, px, py = 1, ccx + pd, ccy + ch - pd
+            an, px, py = 1, ccx + ox, ccy + ch - oy
         lines.append("Dialogue: 3,%s,%s,Wm,,0,0,0,,{\\an%d\\pos(%d,%d)\\fs%d\\1c%s\\alpha&H%s&}%s"
-                     % (ts(0), ts(dur), an, int(px), int(py), fs, C_WHITE, TA, esc(label)))
+                     % (ts(0), ts(dur), an, int(px), int(py), f_cam, C_WHITE, TA, esc(label)))
 
-    # ---- 信息条底板: 20% 不透明度, 以方向盘为轴对称 ----
+    # ---- 信息条底板: 预览 rgba(13,18,26,.2) 全圆角 ----
     if show_b and has_tel:
         lines.append("Dialogue: 0,%s,%s,WmV,,0,0,0,,{\\an7\\pos(0,0)\\bord0\\shad0"
                      "\\1c&H1A120D&\\alpha&HCC&\\p1}%s{\\p0}"
-                     % (ts(0), ts(dur), _ass_rrect(bar_l, top, bar_r - bar_l, bar_h, bar_h / 3.0)))
+                     % (ts(0), ts(dur), _ass_rrect(bar_l, top, bar_r - bar_l, bar_h, bar_h / 2.0)))
 
     def fr_at(ct):
         lo, hi, ans = 0, len(frames) - 1, frames[0]
@@ -11341,18 +11331,18 @@ def _wm_ass_multi(fp, ss, dur, meta, size, cells, opts):
     fr = [fr_at(ss + n) for n in range(dur)] if has_tel else []
 
     def spans(keyf):
-        i = 0
-        while i < dur:
-            k = keyf(i)
-            j = i
-            while j + 1 < dur and keyf(j + 1) == k:
-                j += 1
-            yield i, j + 1, k
-            i = j + 1
+        i2 = 0
+        while i2 < dur:
+            k = keyf(i2)
+            j2 = i2
+            while j2 + 1 < dur and keyf(j2 + 1) == k:
+                j2 += 1
+            yield i2, j2 + 1, k
+            i2 = j2 + 1
 
     # ---- 左上角日期时间 ----
     if show_t and t0 is not None:
-        avail = max(40.0, bar_l - pad - 6 * s)
+        avail = max(40.0, bar_l - pad - 0.3 * u)
         for n in range(dur):
             dt = t0 + datetime.timedelta(seconds=ss + n)
             d1 = dt.strftime("%Y/%m/%d")
@@ -11363,9 +11353,9 @@ def _wm_ass_multi(fp, ss, dur, meta, size, cells, opts):
             need = max(tw(d1, f_date), tw(d2, f_date)) if two else tw(full, f_date)
             fdt = f_date if need <= avail else max(7, int(f_date * avail / max(1.0, need)))
             wtxt = max(tw(x, fdt) for x in body.split("\n"))
-            txt_lines(n, n + 1, 5, pad + wtxt / 2, yc, fdt, body)
+            txt_lines(n, n + 1, 5, pad + wtxt / 2, top + 0.624 * u, fdt, body)
 
-    # ---- 右上角位置信息 ----
+    # ---- 右上角位置信息 (仅城市) ----
     if show_l and loc:
         txts = [loc]
         if len(loc) > 12:
@@ -11376,67 +11366,69 @@ def _wm_ass_multi(fp, ss, dur, meta, size, cells, opts):
                     cut -= 1
             txts = [loc[:cut].strip(), loc[cut:].strip(" ·")]
         wtxt = max(tw(x, f_loc) for x in txts)
-        txt_lines(0, dur, 5, W - pad - wtxt / 2, yc, f_loc, "\n".join(txts))
+        txt_lines(0, dur, 5, W - pad - wtxt / 2, top + 0.624 * u, f_loc, "\n".join(txts))
 
     ap_names = {1: "FSD", 2: "AP", 3: "TACC"}
 
-    # ---- 信息条: 紧凑逐元素 ----
+    # ---- 信息条 ----
     if show_b and has_tel:
         for a, b, k in spans(lambda n: (fr[n][1], max(0, int(round(fr[n][2]))), int(round(fr[n][3])),
                                         bool(fr[n][5]), fr[n][6], int(round(fr[n][11] * 10)),
-                                        int(fr[n][7] or 0), int(round(fr[n][4])))):
+                                        int(round(fr[n][7] or 0)), int(round(fr[n][4])))):
             gear, sp, thr, brk, turn, ax10, apst, ang = k
             # 时速 + 单位
-            txt(a, b, "WmP", 5, x_spd - tw("km/h", f_det) / 2 - 1 * s, yc, f_num, C_WHITE, str(sp))
-            txt(a, b, "WmP", 5, x_spd + spd_w / 2 - tw("km/h", f_det) / 2, yc, f_det, C_DIM, "km/h")
-            # 挡位: 绿色药丸
-            shape(a, b, C_GEAR, _ass_rrect(x_gear - gear_w / 2, yc - 9 * s, gear_w, 18 * s, 9 * s))
-            txt(a, b, "WmP", 5, x_gear, yc, f_bar, C_WHITE, gear)
-            # 转向灯: 琥珀色
-            txt(a, b, "WmP", 5, x_tl, yc, f_bar + 1, C_TRI_ON if turn == 1 else C_TRI_OFF, "◀")
-            txt(a, b, "WmP", 5, x_tr, yc, f_bar + 1, C_TRI_ON if turn == 2 else C_TRI_OFF, "▶")
-            # 刹车: 灰/红药丸
+            txt(a, b, "WmP", 5, x_spd - tw("km/h", f_unit) / 2 - spd_gap / 2, yc, f_num, C_WHITE, str(sp))
+            txt(a, b, "WmP", 5, x_spd + spd_w / 2 - tw("km/h", f_unit) / 2, yc, f_unit, C_DIM, "km/h")
+            # 挡位: 绿色全圆药丸
+            shape(a, b, C_GEAR, _ass_rrect(x_gear - gear_w / 2, yc - pill_h / 2, gear_w, pill_h,
+                                           pill_h / 2.0))
+            txt(a, b, "WmP", 5, x_gear, yc, f_pill, C_WHITE, gear)
+            # 转向灯
+            txt(a, b, "WmP", 5, x_tl, yc, f_bar, C_TRI_ON if turn == 1 else C_TRI_OFF, "◀")
+            txt(a, b, "WmP", 5, x_tr, yc, f_bar, C_TRI_ON if turn == 2 else C_TRI_OFF, "▶")
+            # 刹车: 圆环图标 + 文字
             brk_c = C_BRK if brk else C_BRK_OFF
-            shape(a, b, brk_c, _ass_rrect(x_brk - brk_w / 2, yc - 9 * s, brk_w, 18 * s, 9 * s),
-                  "&H00&" if brk else "&H70&")
-            ix = x_brk - brk_w / 2 + 4 * s + ico / 2
-            ir = 5.2 * s
+            shape(a, b, brk_c, _ass_rrect(x_brk - brk_w / 2, yc - pill_h / 2, brk_w, pill_h,
+                                          pill_h / 2.0), "&H00&" if brk else "&H70&")
+            ir = 0.29 * u
+            ix = x_brk - brk_w / 2 + 0.45 * f_pill + ir
             shape(a, b, C_WHITE, _ass_circle(ix, yc, ir), "&H00&", layer=2)
             shape(a, b, brk_c, _ass_circle(ix, yc, ir * 0.64), "&H00&" if brk else "&H70&", layer=3)
             shape(a, b, C_WHITE, _ass_circle(ix, yc, ir * 0.28), layer=3)
-            txt(a, b, "WmP", 5, x_brk + ico / 2 + 1 * s, yc, f_det + 1, C_WHITE, "刹车")
-            # 油门: 蓝药丸
-            shape(a, b, C_THR, _ass_rrect(x_thr - thr_w / 2, yc - 9 * s, thr_w, 18 * s, 9 * s))
-            ix = x_thr - thr_w / 2 + 4 * s + ico / 2
-            pw, ph2 = 7 * s, 12 * s
-            shape(a, b, C_WHITE, _ass_rrect(ix - pw / 2, yc - ph2 / 2, pw, ph2, 2.6 * s), "&H00&", layer=2)
-            shape(a, b, C_THR, _ass_rrect(ix - pw / 2 + 1.5 * s, yc - ph2 / 2 + 1.5 * s,
-                                          pw - 3 * s, ph2 - 3 * s, 1.4 * s), layer=3)
-            shape(a, b, C_WHITE, _ass_rrect(ix - pw / 2 + 2.4 * s, yc + ph2 / 2 - 4.6 * s,
-                                            pw - 4.8 * s, 1.3 * s, 0.6 * s), layer=4)
-            txt(a, b, "WmP", 5, x_thr + ico / 2 + 1 * s, yc, f_det + 1, C_WHITE, "%d%%" % thr)
-            # 加速度条
-            ax = x_acc - (acc_w - tw("-9.9", f_det) - 3 * s) / 2
-            aw = max(16 * s, acc_w - tw("-9.9", f_det) - 3 * s)
-            shape(a, b, C_TRACK, _ass_rrect(ax - aw / 2, yc - 2.5 * s, aw, max(2.0, 5 * s), 2.5 * s), "&H80&")
-            frac = max(-1.0, min(1.0, ax10 / 30.0))
-            fw = max(1.5, aw / 2 * abs(frac))
-            fx = ax if frac >= 0 else ax - fw
-            shape(a, b, C_ACC if ax10 >= 0 else C_DEC,
-                  _ass_rrect(fx, yc - 2.5 * s, fw, max(2.0, 5 * s), 2.5 * s), layer=2)
-            txt(a, b, "WmP", 5, x_acc + acc_w / 2 - tw("-9.9", f_det) / 2, yc, f_det,
-                C_ACC if ax10 >= 0 else C_DEC, "%+.1f" % (ax10 / 10.0))
+            txt(a, b, "WmP", 5, x_brk + ico / 2 + 0.04 * u, yc, f_pill, C_WHITE, "刹车")
+            # 油门: 踏板图标 + 百分比
+            shape(a, b, C_THR, _ass_rrect(x_thr - thr_w / 2, yc - pill_h / 2, thr_w, pill_h,
+                                          pill_h / 2.0))
+            ix = x_thr - thr_w / 2 + 0.45 * f_pill + ico / 2
+            pw, ph2 = 0.34 * u, 0.58 * u
+            shape(a, b, C_WHITE, _ass_rrect(ix - pw / 2, yc - ph2 / 2, pw, ph2, 0.12 * u), "&H00&", layer=2)
+            shape(a, b, C_THR, _ass_rrect(ix - pw / 2 + 0.07 * u, yc - ph2 / 2 + 0.07 * u,
+                                          pw - 0.14 * u, ph2 - 0.14 * u, 0.07 * u), layer=3)
+            shape(a, b, C_WHITE, _ass_rrect(ix - pw / 2 + 0.11 * u, yc + ph2 / 2 - 0.21 * u,
+                                            pw - 0.22 * u, 0.06 * u, 0.03 * u), layer=4)
+            txt(a, b, "WmP", 5, x_thr + ico / 2 + 0.04 * u, yc, f_pill, C_WHITE, "%d%%" % thr)
+            # 加速度条: 轨道 + 游标 (预览: 18% 宽, 位置 50+ax*16%)
+            ax = x_acc
+            aw = acc_w
+            th = max(2.0, 0.37 * u)
+            shape(a, b, C_TRACK, _ass_rrect(ax - aw / 2, yc - th / 2, aw, th, th / 2.0), "&H80&")
+            pct = max(0.0, min(100.0, 50.0 + (ax10 / 10.0) * 16.0))
+            fw = max(1.5, aw * 0.18)
+            fx = ax - aw / 2 + aw * pct / 100.0 - fw / 2
+            acc_c = C_ACC if ax10 > 0 else (C_DEC if ax10 < 0 else C_ACC_OFF)
+            shape(a, b, acc_c, _ass_rrect(fx, yc - th / 2, fw, th, th / 2.0), layer=2)
 
-    # ---- 方向盘: 正中, 智驾开启时蓝色药丸 ----
+    # ---- 方向盘: 画面正中 ----
     if show_b and has_tel:
-        for a, b, k in spans(lambda n: (int(round(fr[n][4])), int(fr[n][7] or 0))):
+        for a, b, k in spans(lambda n: (int(round(fr[n][4])), int(round(fr[n][7] or 0)))):
             ang, apst = k
             if apst:
-                shape(a, b, C_AP_ON, _ass_rrect(cx - wheel_w / 2, yc - 11 * s, wheel_w, 22 * s, 11 * s))
-            disc, glyph = _ass_wheel(cx - wheel_w / 2 + wr + 2 * s, yc, wr)
+                shape(a, b, C_AP_ON, _ass_rrect(cx - wheel_w / 2, yc - pill_h / 2, wheel_w, pill_h,
+                                                pill_h / 2.0))
+            disc, glyph = _ass_wheel(cx - wheel_w / 2 + 0.45 * f_pill + wr, yc, wr)
             shape(a, b, C_WHITE if apst else C_DIM, disc, "&H00&" if apst else "&H50&")
             shape(a, b, "&H00000000&" if apst else C_DIM, glyph, layer=2)
-            txt(a, b, "WmP", 4, cx - wheel_w / 2 + wr * 2 + 6 * s, yc, f_det + 1,
+            txt(a, b, "WmP", 4, cx - wheel_w / 2 + 0.45 * f_pill + wr * 2 + 0.06 * u, yc, f_pill,
                 C_WHITE if apst else C_DIM,
                 "%d°%s" % (ang, (" " + ap_names.get(apst, "")) if apst else ""))
 
@@ -11445,7 +11437,7 @@ def _wm_ass_multi(fp, ss, dur, meta, size, cells, opts):
     cell_sig = ";".join("%s@%d,%d,%d,%d,%s" % (c.get("label"), c["x"], c["y"], c["w"], c["h"], c.get("pos"))
                         for c in (cells or []))
     p = os.path.join(RES_DIR, "wm-%s.ass" % hashlib.md5(
-        ("%s|%d|%d|%dx%d|multi7|%s|%s|a%.2f|f%.2f|t%d" % (fp, int(ss), dur, W, H, sig, cell_sig, alpha, fsc, len(frames))).encode()).hexdigest()[:16])
+        ("%s|%d|%d|%dx%d|multi8|%s|%s|a%.2f|f%.2f|t%d" % (fp, int(ss), dur, W, H, sig, cell_sig, alpha, fsc, len(frames))).encode()).hexdigest()[:16])
     with open(p, "w", encoding="utf-8") as fo:
         fo.write("\n".join(lines) + "\n")
     return p
