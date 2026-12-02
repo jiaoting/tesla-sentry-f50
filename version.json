@@ -1,5 +1,5 @@
 {
-  "version": "2026.12.01.027",
+  "version": "2026.12.01.028",
   "date": "2026-12-01",
   "files": [
     "storage_allocation.py",
@@ -15,6 +15,6 @@
     "source_url": "https://johnvansickle.com/ffmpeg/releases/ffmpeg-7.0.2-arm64-static.tar.xz"
   },
   "notes": [
-    "信息条统一 7px 间距并贴合内容，左右转向与方向盘对称；日期时间、位置与信息条同处一条水平线"
+    "修复导出管理中视频无法加载/下载：媒体接口改为正确的文件服务调用，支持 Range 与原始文件名下载"
   ]
 }

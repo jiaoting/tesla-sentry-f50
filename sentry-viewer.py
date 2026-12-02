@@ -542,7 +542,7 @@ SOCK_TIMEOUT = 30               # 单连接读写超时秒数, 防慢连接长�
 # 升级方式: 从 GitHub 仓库拉 version.json (清单) 比对版本号, 再下 sentry-viewer.py 覆盖本机文件并重启。
 # 国内直连 raw.githubusercontent 与 fastly/testingcf.jsdelivr 会被 RST 或 TLS 干扰 (实测 1 秒内断开),
 # 下面这几个是逐个实测能通的 (数字为实测耗时); 全部并发竞速, 任一可用即可, 抖动时互相补位。
-APP_VERSION = "2026.12.01.027"
+APP_VERSION = "2026.12.01.028"
 VIEWER_BUILD = APP_VERSION
 OTA_REPOS = ["jiaoting/tesla-sentry-f50"]   # 仅保留作者仓库, 分支仍可选择
 OTA_DEFAULT_REPO = OTA_REPOS[0]
@@ -5501,7 +5501,7 @@ def _export_variant(fp, quality):
     return variant if variant != fp else None
 
 
-def serve_file(self, fp, head_only=False, inline=False):
+def serve_file(self, fp, head_only=False, inline=False, dl_name=None):
     """流式发送文件 (支持 Range / HEAD), 用于下载"""
     fn = os.path.basename(fp)
     ext = fn.rsplit(".", 1)[-1].lower() if "." in fn else ""
@@ -5533,7 +5533,7 @@ def serve_file(self, fp, head_only=False, inline=False):
     self.send_header("Content-Length", str(length))
     self.send_header("Accept-Ranges", "bytes")
     if not inline:
-        self.send_header("Content-Disposition", 'attachment; filename="%s"' % urllib.parse.quote(fn))
+        self.send_header("Content-Disposition", 'attachment; filename="%s"' % urllib.parse.quote(dl_name or fn))
     if rb:
         self.send_header("Content-Range", "bytes %d-%d/%d" % (start, end, size))
     self.end_headers()
@@ -15482,7 +15482,9 @@ class Handler(BaseHTTPRequestHandler):
             if not fp2:
                 self._send(404, b"not found")
                 return
-            self.serve_file(fp2, inline=not bool(q.get("dl", [""])[0]))
+            _fn = os.path.basename(fp2)
+            _pretty = _fn.split("__", 1)[1] if "__" in _fn else _fn
+            serve_file(self, fp2, inline=not bool(q.get("dl", [""])[0]), dl_name=_pretty)
             return
         elif path == "/api/export/burn/dl":
             q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
