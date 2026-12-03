@@ -542,7 +542,7 @@ SOCK_TIMEOUT = 30               # 单连接读写超时秒数, 防慢连接长�
 # 升级方式: 从 GitHub 仓库拉 version.json (清单) 比对版本号, 再下 sentry-viewer.py 覆盖本机文件并重启。
 # 国内直连 raw.githubusercontent 与 fastly/testingcf.jsdelivr 会被 RST 或 TLS 干扰 (实测 1 秒内断开),
 # 下面这几个是逐个实测能通的 (数字为实测耗时); 全部并发竞速, 任一可用即可, 抖动时互相补位。
-APP_VERSION = "2026.12.03.011"
+APP_VERSION = "2026.12.03.012"
 VIEWER_BUILD = APP_VERSION
 OTA_REPOS = ["jiaoting/tesla-sentry-f50"]   # 仅保留作者仓库, 分支仍可选择
 OTA_DEFAULT_REPO = OTA_REPOS[0]
@@ -6317,6 +6317,28 @@ def ffmpeg_fix():
     return False, message + "。已保留原有文件，可检查网络后重试。"
 
 
+_V4L2_SMOKE = {"v": None, "err": ""}
+
+
+def v4l2_smoke():
+    """实测 h264_v4l2m2m 能否出帧: 有些固件(如中兴 F50)内核只注册了解码节点,
+    编码器存在于 ffmpeg 但一调用就失败。返回 (ok, err); ok=None 表示无法判断。"""
+    if _V4L2_SMOKE["v"] is not None:
+        return _V4L2_SMOKE["v"], _V4L2_SMOKE["err"]
+    sample = _bench_sample()
+    src = (["-ss", "0", "-t", "1", "-i", sample] if sample else
+           ["-f", "lavfi", "-i", "color=c=black:s=320x240:r=15", "-t", "1"])
+    cmd = ([FFMPEG_BIN, "-hide_banner", "-loglevel", "error", "-y"] + src +
+           ["-an", "-c:v", "h264_v4l2m2m", "-pix_fmt", "nv12", "-f", "null", "-"])
+    try:
+        p = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, timeout=25)
+        err = ((p.stderr or b"").decode("utf-8", "replace")).strip()[-200:]
+        _V4L2_SMOKE.update(v=(p.returncode == 0), err=err)
+    except Exception as ex:
+        _V4L2_SMOKE.update(v=False, err=str(ex)[:200])
+    return _V4L2_SMOKE["v"], _V4L2_SMOKE["err"]
+
+
 def video_encoder_args(preset="superfast"):
     """选一个能用的 H.264 编码器: libx264 -> 硬件 h264_v4l2m2m。
     都没有时返回 None —— 不再退回 mpeg4: 浏览器播不了, 只会得到"转码成功但黑屏"。"""
@@ -6324,7 +6346,9 @@ def video_encoder_args(preset="superfast"):
     if caps["x264"]:
         return ["-c:v", "libx264", "-preset", preset]
     if caps["v4l2"]:
-        return ["-c:v", "h264_v4l2m2m"]
+        ok, _err = v4l2_smoke()
+        if ok is not False:
+            return ["-c:v", "h264_v4l2m2m"]
     return None
 
 
@@ -6332,8 +6356,12 @@ def require_encoder_args(preset="superfast"):
     """转码入口统一用这个: 没有可用编码器时给出可执行的修复提示。"""
     args = video_encoder_args(preset)
     if args is None:
-        raise RuntimeError("设备 FFmpeg 缺少 H.264 编码器 (libx264 / h264_v4l2m2m)，"
-                           "请执行 sh install.sh apply 补装（网页升级时也会自动安装）")
+        hint = ""
+        caps = ffmpeg_capabilities()
+        if caps["v4l2"] and _V4L2_SMOKE["v"] is False and _V4L2_SMOKE["err"]:
+            hint = "；VPU 实测失败：%s" % _V4L2_SMOKE["err"][:120]
+        raise RuntimeError("设备 FFmpeg 缺少可用的 H.264 编码器 (libx264 / h264_v4l2m2m)%s，"
+                           "请执行 sh install.sh apply 补装（网页升级时也会自动安装）" % hint)
     return args
 
 APP_HOME = os.path.dirname(os.path.realpath(__file__))
@@ -7335,6 +7363,11 @@ def transcode_diag():
     rep["ffmpeg"]["scale"] = caps["scale"]
     rep["ffmpeg"]["mp4"] = caps["mp4"]
     rep["ffmpeg"]["v4l2"] = caps["v4l2"]
+    _V4L2_SMOKE["v"] = None
+    v4ok, v4err = (v4l2_smoke() if caps["v4l2"] else (None, ""))
+    rep["ffmpeg"]["v4l2_ok"] = v4ok
+    rep["ffmpeg"]["v4l2_err"] = v4err
+    rep["v4l2"] = v4l2_nodes()
     enc_args = video_encoder_args("ultrafast")
     rep["ffmpeg"]["encoder"] = enc_args[1] if enc_args else ""
 
@@ -7482,7 +7515,57 @@ VPU_BENCH_VARIANTS = (
     ("nv12", [], "NV12"),
     ("nv12", ["-g", "24", "-bf", "0"], "NV12 + 固定GOP"),
     ("yuv420p", ["-g", "24", "-bf", "0", "-r", "24"], "固定GOP/帧率"),
+    ("nv12", ["-num_capture_buffers", "8"], "NV12 + 8缓冲"),
 )
+
+
+def _v4l2_node_caps(path):
+    """读一个 V4L2 节点的能力 (VIDIOC_QUERYCAP), 用来判断内核到底有没有硬件编码节点。
+
+    v4l2_capability 布局: driver[16] card[32] bus_info[32] version u32
+    capabilities u32 device_caps u32 reserved[3] u32, 共 104 字节。"""
+    try:
+        fd = os.open(path, os.O_RDWR | os.O_NONBLOCK)
+    except OSError as ex:
+        return {"path": path, "error": "无法打开: %s" % (ex.strerror or ex)}
+    try:
+        buf = bytearray(104)
+        fcntl.ioctl(fd, 0x80685600, buf, True)
+        driver = bytes(buf[0:16]).split(b"\0")[0].decode("utf-8", "replace")
+        card = bytes(buf[16:48]).split(b"\0")[0].decode("utf-8", "replace")
+        caps = struct.unpack_from("=I", buf, 84)[0]
+        dcaps = struct.unpack_from("=I", buf, 88)[0]
+        if caps & 0x80000000:      # V4L2_CAP_DEVICE_CAPS: 以 device_caps 为准
+            caps = dcaps
+        return {"path": path, "driver": driver, "card": card, "caps": caps,
+                "m2m": bool(caps & 0x00006000),          # M2M | M2M_MPLANE
+                "streaming": bool(caps & 0x04000000)}    # STREAMING
+    except OSError as ex:
+        return {"path": path, "error": str(ex)[:120]}
+    finally:
+        os.close(fd)
+
+
+def v4l2_nodes():
+    """枚举 /dev/video*, 返回能力列表 (含 m2m 标记), 供对比/诊断使用。"""
+    nodes = []
+    for path in sorted(glob.glob("/dev/video*"),
+                       key=lambda p: (len(p), p)):
+        nodes.append(_v4l2_node_caps(path))
+    return nodes
+
+
+def _ffmpeg_encoder_has_option(enc, opt):
+    """检查编码器是否支持某个 AVOption (例如 -device)。"""
+    try:
+        p = subprocess.run([FFMPEG_BIN, "-hide_banner", "-h", "encoder=%s" % enc],
+                           stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                           timeout=20, errors="replace")
+        txt = (p.stdout or "") + (p.stderr or "")
+        return bool(re.search(r"^\s*-%s\b" % re.escape(opt), txt, re.M))
+    except Exception:
+        return False
+
 
 
 def transcode_bench(seconds=6, quality="480p"):
@@ -7521,19 +7604,30 @@ def transcode_bench(seconds=6, quality="480p"):
             rows.append(cpu_row)
 
             vpu_out = os.path.join(tmp, "h264_v4l2m2m.mp4")
-            tried = []
-            vpu_row = None
-            for pix, extra, tag in VPU_BENCH_VARIANTS:
+            nodes = v4l2_nodes()
+            m2m = [n for n in nodes if n.get("m2m")]
+            variants = [(pix, list(extra), tag) for pix, extra, tag in VPU_BENCH_VARIANTS]
+            if _ffmpeg_encoder_has_option("h264_v4l2m2m", "device"):
+                # 部分内核同时注册了解码/编码节点, 必须显式指定编码节点
+                for node in (m2m or nodes):
+                    for pix in ("nv12", "yuv420p"):
+                        variants.append((pix, ["-device", node["path"],
+                                               "-num_capture_buffers", "8"],
+                                         "%s @ %s" % (pix, node["path"])))
+            tried, details, vpu_row = [], [], None
+            for pix, extra, tag in variants:
                 candidate = _bench_encode(sample, vpu_out, "h264_v4l2m2m", width, height,
                                           kbps, seconds, pix=pix, extra=extra)
                 tried.append(tag)
+                details.append({"tag": tag, "ok": candidate["ok"],
+                                "err": (candidate.get("err") or "")[:200]})
                 if candidate["ok"]:
                     candidate.update(variant=tag)
                     vpu_row = candidate
                     break
                 vpu_row = candidate
             vpu_row.update(name="h264_v4l2m2m (VPU)", encoder="h264_v4l2m2m",
-                           tried=tried)
+                           tried=tried, variants=details)
             rows.append(vpu_row)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
@@ -7544,11 +7638,24 @@ def transcode_bench(seconds=6, quality="480p"):
             speedup = round(cpu_row["wall"] / vpu_row["wall"], 2)
         result = {"ok": True, "sample": os.path.basename(sample),
                   "width": width, "height": height, "target_kbps": kbps,
-                  "seconds": seconds, "speedup": speedup, "rows": rows}
+                  "seconds": seconds, "speedup": speedup, "rows": rows,
+                  "v4l2": nodes}
         if vpu_row is not None and not vpu_row.get("ok"):
-            result["msg"] = ("VPU 编码器在本机内核上拒绝了所有参数组合（%s）。"
-                             "这通常是驱动/固件限制，CPU 转码仍可正常使用。"
-                             % "、".join(vpu_row.get("tried") or []))
+            last_err = (vpu_row.get("err") or "").strip()
+            low = last_err.lower()
+            if not nodes:
+                why = "本机没有 /dev/video* 设备节点，内核未暴露 V4L2 接口"
+            elif not m2m:
+                why = ("/dev/video* 里没有 mem2mem 节点（该固件只暴露解码，未暴露硬件编码），"
+                       "硬件编码在该机型上不可用")
+            elif "permission" in low or "eacces" in low:
+                why = ("编码节点存在但无读写权限（%s），可在「诊断」里点一键修复"
+                       % "、".join(n["path"] for n in m2m))
+            elif "invalid argument" in low or "einval" in low:
+                why = "编码节点拒绝该参数组合（驱动限制分辨率/格式），已尝试 %d 组" % len(tried)
+            else:
+                why = "FFmpeg 报错: " + (last_err[:180] or "未知原因")
+            result["msg"] = "VPU 编码不可用：%s。CPU 转码不受影响。" % why
         return result
     finally:
         _BENCH_LOCK.release()
@@ -7580,6 +7687,16 @@ def transcode_diag_fix():
             touched = True
         except Exception as ex:
             actions.append("目录 %s 仍不可写：%s" % (key, str(ex)[:80]))
+    for node in (diag.get("v4l2") or []):
+        path = node.get("path") or ""
+        err = (node.get("error") or "").lower()
+        if path and ("permission" in err or "eacces" in err):
+            try:
+                os.chmod(path, 0o666)
+                actions.append("已放开 %s 读写权限" % path)
+                touched = True
+            except Exception as ex:
+                actions.append("%s 权限修复失败：%s" % (path, str(ex)[:60]))
     if ff_broken:
         try:
             ok, msg = ffmpeg_fix()
