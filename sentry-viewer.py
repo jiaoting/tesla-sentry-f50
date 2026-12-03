@@ -542,7 +542,7 @@ SOCK_TIMEOUT = 30               # 单连接读写超时秒数, 防慢连接长�
 # 升级方式: 从 GitHub 仓库拉 version.json (清单) 比对版本号, 再下 sentry-viewer.py 覆盖本机文件并重启。
 # 国内直连 raw.githubusercontent 与 fastly/testingcf.jsdelivr 会被 RST 或 TLS 干扰 (实测 1 秒内断开),
 # 下面这几个是逐个实测能通的 (数字为实测耗时); 全部并发竞速, 任一可用即可, 抖动时互相补位。
-APP_VERSION = "2026.12.03.029"
+APP_VERSION = "2026.12.03.030"
 VIEWER_BUILD = APP_VERSION
 OTA_REPOS = ["jiaoting/tesla-sentry-f50"]   # 仅保留作者仓库, 分支仍可选择
 OTA_DEFAULT_REPO = OTA_REPOS[0]
@@ -6617,7 +6617,8 @@ try:
     os.makedirs(RES_DIR, exist_ok=True)
 except OSError:
     pass
-Q_SEM = threading.BoundedSemaphore(1)
+PART_SLOTS = max(1, min(4, int(os.environ.get("TSF_PART_SLOTS", "2") or "2")))
+Q_SEM = threading.BoundedSemaphore(PART_SLOTS)
 USER_TRANS = [0]      # 正在排队/占用转码槽的用户请求数; 后台预热看到 >0 就让位
 RES_MAX = 5 * 1024 * 1024 * 1024  # 缓存目录默认上限 5GB, 超了从最旧开始删(网页可改)
 
@@ -13185,8 +13186,9 @@ def _encode_preview_parts(fp, quality, prefix, index, duration, transport, ahead
     seconds = PREVIEW_PART_SECONDS
     end = max(1, math.ceil((duration - .08) / seconds))
     fast_hd = quality == '720p'
-    # 正常温度用 PART_THREADS 核（默认 6）追 6 倍速；温控降档时跟着收缩，线程数与实际可用核心一致。
-    enc_cores = min(PART_THREADS, part_encode_cores()) or 1
+    # 正常温度用 PART_THREADS 核（默认 6）追 6 倍速；温控降档时跟着收缩。
+    # 多个转码槽并行时每个进程均分核心，避免两路各抢 6 线程互相拖慢。
+    enc_cores = min(PART_THREADS, part_encode_cores(), max(1, PART_THREADS // PART_SLOTS)) or 1
     # 真正要显示的那一片只编 1 片(保证 3 秒内起播)；起播缓冲一次编 3 秒，
     # 正常预读一次 10 秒，下一片段起播缓存一次 6 秒，后台补缓存一次 12~14 秒，
     # 摊薄 ffmpeg 启动开销并让缓冲稳定跑在播放位置前 5~10 秒。
@@ -13345,15 +13347,18 @@ def preview_part(fp, quality, index, duration, transport, ahead, connected, warm
         # 每一路的新请求都把上一路的 ffmpeg 进程杀掉, 结果谁也无法推进。
         if priority == 0:
             _part_waiters.insert(0, ticket)
-            preempt = _part_running_prio[0] >= 3
+            # 多槽并行时不再杀进程: 可见请求插到队首后必然占据一个槽, 预读可以继续。
+            # 单槽模式 (TSF_PART_SLOTS=1) 仍保留抢占后台补缓存任务的行为。
+            preempt = PART_SLOTS == 1 and _part_running_prio[0] >= 3
         else:
             place = next((i for i, (queued_priority, _) in enumerate(_part_waiters) if queued_priority > priority), len(_part_waiters))
             _part_waiters.insert(place, ticket)
         _part_queue_changed.notify_all()
     def in_slots():
-        # 串行转码: 只有队首请求能占用唯一的 ffmpeg 槽 (设备叠加多路会触发内核 lockup)
+        # 允许队首的前 PART_SLOTS 个请求同时转码: 一路可见画面 + 一路预读并行,
+        # 预读批次就不会挡住正在播放的分片 (此前单槽时会导致播 3 秒停一次)。
         with _part_queue_changed:
-            return _part_waiters and _part_waiters[0] == ticket
+            return ticket in _part_waiters[:PART_SLOTS]
 
     if preempt:
         _preempt_active_part()
