@@ -542,7 +542,7 @@ SOCK_TIMEOUT = 30               # 单连接读写超时秒数, 防慢连接长�
 # 升级方式: 从 GitHub 仓库拉 version.json (清单) 比对版本号, 再下 sentry-viewer.py 覆盖本机文件并重启。
 # 国内直连 raw.githubusercontent 与 fastly/testingcf.jsdelivr 会被 RST 或 TLS 干扰 (实测 1 秒内断开),
 # 下面这几个是逐个实测能通的 (数字为实测耗时); 全部并发竞速, 任一可用即可, 抖动时互相补位。
-APP_VERSION = "2026.12.03.008"
+APP_VERSION = "2026.12.03.009"
 VIEWER_BUILD = APP_VERSION
 OTA_REPOS = ["jiaoting/tesla-sentry-f50"]   # 仅保留作者仓库, 分支仍可选择
 OTA_DEFAULT_REPO = OTA_REPOS[0]
@@ -2332,14 +2332,19 @@ HTML = r"""<!DOCTYPE html>
 .player,.player button,.player .qbtn,.player .pdl{touch-action:manipulation}#clip-detail-btn[aria-pressed="true"]{background:var(--selected)!important;color:var(--accent)!important;border-color:var(--accent)!important}
 #expprev{width:100%!important;flex:0 0 auto!important;margin:0 0 10px!important}
 .expp.expp-row{flex-direction:column!important}
-.player .cambar button{background:rgba(20,24,29,.35)!important;color:#fff!important;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
-/* 播放界面驾驶信息条: 第一行禁止换行; 字号/间距与「仅显示行驶信息」模式完全一致, 放不下时横向滚动而不是缩小字号 */
+/* 播放界面驾驶信息条: 第一行禁止换行; 放不下时整行横滑, 不缩小字号 */
 .player .video-toolbar .telhud .th-line-main{flex-wrap:nowrap!important;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
 .player .video-toolbar .telhud .th-line-main::-webkit-scrollbar{display:none}
-/* 全屏(含「仅显示行驶信息」)统一成同一套字号/间距: 以隐藏图标后的信息条为基准, 不再按形态缩放 */
-.player .video-toolbar .telhud.wrap,.player.mobile-fs .telhud,.player.force-landscape .telhud,.player.fs-inline .telhud,.player.expanded .telhud,:root:fullscreen .player .telhud{flex:1 0 100%!important;width:auto!important;max-width:100%!important;margin:4px auto 0!important;flex-wrap:wrap!important;justify-content:center!important;overflow-x:visible!important;padding:3px 8px!important;gap:6px!important;background:rgba(20,24,29,.3)!important;color:#fff!important;border:1px solid rgba(255,255,255,.12)!important;border-radius:10px!important;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
-.player .video-toolbar .telhud .th-line,.player.mobile-fs .telhud .th-line,.player.force-landscape .telhud .th-line{display:flex!important;flex:0 0 auto!important;width:auto!important;min-width:0!important;flex-wrap:nowrap!important;align-items:center!important;justify-content:center!important;gap:6px!important}
-.player .video-toolbar .telhud .th-line-rest{flex-wrap:wrap!important;row-gap:6px!important}</style><script>
+/* 移动端全屏(含「仅显示行驶信息」)统一字号与间距: 以隐藏图标后的信息条为基准 */
+.player.mobile-fs .telhud,.player.force-landscape .telhud,.player.fs-inline .telhud{flex:1 0 100%!important;width:auto!important;max-width:100%!important;margin:4px auto 0!important;flex-wrap:wrap!important;justify-content:center!important;overflow-x:visible!important;gap:6px!important;padding:3px 8px!important;border-radius:10px!important}
+.player.mobile-fs .telhud .th-line,.player.force-landscape .telhud .th-line,.player.fs-inline .telhud .th-line{display:flex!important;flex:0 0 auto!important;width:auto!important;min-width:0!important;flex-wrap:nowrap!important;align-items:center!important;justify-content:center!important;gap:6px!important}
+.player.mobile-fs .telhud .th-line-rest,.player.force-landscape .telhud .th-line-rest,.player.fs-inline .telhud .th-line-rest{flex-wrap:wrap!important;row-gap:6px!important}
+/* 底色: 只有压在视频上的移动端形态才用半透明深色, 桌面/页内沿用面板色 */
+.player.mobile-fs .telhud,.player.force-landscape .telhud{background:rgba(20,24,29,.3)!important;color:#fff!important;border:1px solid rgba(255,255,255,.12)!important;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+/* 折叠(隐藏)状态必须在以上规则之后覆盖, 否则隐藏按钮点不动 */
+.telhud.collapsed,.player .video-toolbar .telhud.collapsed{background:transparent!important;border-color:transparent!important;padding:0!important;gap:0!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+.telhud.collapsed .th-line-main,.telhud.collapsed .th-line-rest,.player .video-toolbar .telhud.collapsed .th-line-main,.player .video-toolbar .telhud.collapsed .th-line-rest{display:none!important}
+.telhud.collapsed .th-fold{display:none}</style><script>
 /* 版本自检: 服务端升级后, 若当前页面仍是旧版本就自动重载 (看片时不打断, 最多 2 次防死循环) */
 (function () {
   var MY = "__APP_VER__";
