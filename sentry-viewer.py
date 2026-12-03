@@ -542,7 +542,7 @@ SOCK_TIMEOUT = 30               # 单连接读写超时秒数, 防慢连接长�
 # 升级方式: 从 GitHub 仓库拉 version.json (清单) 比对版本号, 再下 sentry-viewer.py 覆盖本机文件并重启。
 # 国内直连 raw.githubusercontent 与 fastly/testingcf.jsdelivr 会被 RST 或 TLS 干扰 (实测 1 秒内断开),
 # 下面这几个是逐个实测能通的 (数字为实测耗时); 全部并发竞速, 任一可用即可, 抖动时互相补位。
-APP_VERSION = "2026.12.03.026"
+APP_VERSION = "2026.12.03.027"
 VIEWER_BUILD = APP_VERSION
 OTA_REPOS = ["jiaoting/tesla-sentry-f50"]   # 仅保留作者仓库, 分支仍可选择
 OTA_DEFAULT_REPO = OTA_REPOS[0]
@@ -2106,8 +2106,8 @@ def load_settings():
          "saved_max_events": _retention_default("TSF_SAVED_MAX_EVENTS", 0),
          "drive_max_events": _retention_default("TSF_DRIVE_MAX_EVENTS", 0),
          "cache_max_gb": _retention_default("TSF_CACHE_MAX_GB", 5),
-         "prewarm_sentry": _retention_default("TSF_PREWARM_SENTRY", 2),
-         "prewarm_saved": _retention_default("TSF_PREWARM_SAVED", 2)}
+         "prewarm_sentry": _retention_default("TSF_PREWARM_SENTRY", 0),
+         "prewarm_saved": _retention_default("TSF_PREWARM_SAVED", 0)}
     try:
         with open(SETTINGS_FILE, encoding="utf-8") as f:
             j = json.load(f)
@@ -2865,7 +2865,7 @@ HTML = r"""<!DOCTYPE html>
     </div>
   </div>
   <div id="tab-play" style="display:none">
-    <div class="hint">内网访问自动用原画，不转码，加载最快；外网访问默认用下面选择的画质。选择非「原画」时，设备会在空闲时按该画质预先转码哨兵/手动保存事件的片段（实时滚动记录影像不预热）。</div>
+    <div class="hint">内网访问自动用原画，不转码，加载最快；外网访问默认用下面选择的画质。设备端转码已优化为按需转码，一般无需提前预转；如果经常在外网反复打开同一批最新事件，再在下方设置预转码数量。</div>
     <div class="play-cols">
     <section class="storage-quota" id="storage-prewarm">
       <h3>播放设置</h3>
@@ -2878,7 +2878,7 @@ HTML = r"""<!DOCTYPE html>
         </select>
       </label>
       <div class="hint" id="play-net"></div>
-      <div class="hint">提前把哨兵录像、手动保存里的最新事件转成上面的外网默认画质，点开即可播放，不用等转码。这里设置每个模块预转码缓存几个事件；每个事件按设定范围包含事件触发点前 1 分钟到触发点后 1 分钟（共 3 段）的全部摄像头视频（新款 6 路、老款 4 路）；填 0 关闭该模块预转码。设置同步写入 /etc/tesla-sentry.conf。</div>
+      <div class="hint">提前把最新事件转成外网默认画质，点开即可播放，但会持续占用 CPU 并升高设备温度。转码已做优化，按需转码一般 3 秒内起播，因此默认 0（关闭），通常无需提前转码。确有需要时再设置每个模块的事件数；每个事件包含触发点前 1 分钟到触发点后 1 分钟（共 3 段）的全部摄像头视频（新款 6 路、老款 4 路）；填 0 关闭该模块预转码。设置同步写入 /etc/tesla-sentry.conf。</div>
       <div class="hint" id="prewarm-space-4"></div>
       <div class="hint" id="prewarm-space-6"></div>
       <div class="hint" id="prewarm-space"></div>
