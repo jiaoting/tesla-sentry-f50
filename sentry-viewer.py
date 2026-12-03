@@ -542,7 +542,7 @@ SOCK_TIMEOUT = 30               # 单连接读写超时秒数, 防慢连接长�
 # 升级方式: 从 GitHub 仓库拉 version.json (清单) 比对版本号, 再下 sentry-viewer.py 覆盖本机文件并重启。
 # 国内直连 raw.githubusercontent 与 fastly/testingcf.jsdelivr 会被 RST 或 TLS 干扰 (实测 1 秒内断开),
 # 下面这几个是逐个实测能通的 (数字为实测耗时); 全部并发竞速, 任一可用即可, 抖动时互相补位。
-APP_VERSION = "2026.12.03.005"
+APP_VERSION = "2026.12.03.006"
 VIEWER_BUILD = APP_VERSION
 OTA_REPOS = ["jiaoting/tesla-sentry-f50"]   # 仅保留作者仓库, 分支仍可选择
 OTA_DEFAULT_REPO = OTA_REPOS[0]
@@ -5542,12 +5542,22 @@ def serve_file(self, fp, head_only=False, inline=False, dl_name=None):
     else:
         start, end = 0, size - 1
     length = max(0, end - start + 1)
+    if not inline:
+        # 下载统一用二进制流: iOS 下载器对 video/mp4 + attachment 会在收尾阶段交给媒体框架而报失败
+        ct = "application/octet-stream"
     self.send_response(206 if rb else 200)
     self.send_header("Content-Type", ct)
     self.send_header("Content-Length", str(length))
     self.send_header("Accept-Ranges", "bytes")
     if not inline:
-        self.send_header("Content-Disposition", 'attachment; filename="%s"' % urllib.parse.quote(dl_name or fn))
+        # iOS/安卓下载器: filename 里出现百分号编码的中文会让 Safari 在 100% 时报「下载失败」
+        # 正确做法 = ASCII 兜底名 + RFC 5987 filename* 携带真实 UTF-8 文件名 (与 burn/dl 同一套)
+        ascii_name = "download.%s" % (ext or "bin")
+        self.send_header("Content-Disposition",
+                         'attachment; filename="%s"; filename*=UTF-8\'\'%s'
+                         % (ascii_name, urllib.parse.quote(dl_name or fn)))
+        self.send_header("Connection", "close")
+        self.close_connection = True   # 下载用一次性连接, 杜绝复用长连接导致的尾部截断
     if rb:
         self.send_header("Content-Range", "bytes %d-%d/%d" % (start, end, size))
     self.end_headers()
@@ -15458,7 +15468,7 @@ class Handler(BaseHTTPRequestHandler):
         out = _export_variant(fp, query.get("q", [""])[0])
         if not out:
             return self._send(503, b"" if head_only else "所选画质暂不可用".encode(), "text/plain; charset=utf-8")
-        serve_file(self, out, head_only=head_only)
+        serve_file(self, out, head_only=head_only, dl_name=os.path.basename(fp))
 
     def _serve_zip_download(self, path, head_only=False):
         route = re.fullmatch(r"/api/export/([\w-]+)/([\w\-. ]+)/?", path)
@@ -15566,6 +15576,30 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/export/burn/dl":
             hdr_only(200, [("Content-Type", "video/mp4"), ("Accept-Ranges", "bytes")])
+            return
+        if path == "/api/exports/media":
+            query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            fp2 = _exports_path(query.get("id", [""])[0])
+            if not fp2:
+                hdr_only(404)
+                return
+            try:
+                size = os.path.getsize(fp2)
+            except OSError:
+                hdr_only(404)
+                return
+            # iOS 下载器下载前会先 HEAD; 之前这里落到 405, 于是进度到 100% 后校验失败
+            dl = bool(query.get("dl", [""])[0])
+            head = [("Content-Type", "application/octet-stream" if dl else "video/mp4"),
+                    ("Content-Length", str(size)), ("Accept-Ranges", "bytes")]
+            if dl:
+                _fn = os.path.basename(fp2)
+                _pretty = _fn.split("__", 1)[1] if "__" in _fn else _fn
+                head.append(("Content-Disposition",
+                             'attachment; filename="download.mp4"; filename*=UTF-8\'\'%s'
+                             % urllib.parse.quote(_pretty)))
+                head.append(("Connection", "close"))
+            hdr_only(200, head)
             return
         if path.startswith("/api/export/"):
             self._serve_zip_download(path, head_only=True)
@@ -16043,7 +16077,7 @@ class Handler(BaseHTTPRequestHandler):
             if not fp or not os.path.isfile(fp):
                 self._send(404, b"not found")
                 return
-            serve_file(self, fp)
+            serve_file(self, fp, dl_name=os.path.basename(fp))
         elif path == "/dl":
             self._serve_archive_download()
         elif path.startswith("/api/export/"):
