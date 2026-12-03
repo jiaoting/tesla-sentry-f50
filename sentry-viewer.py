@@ -542,7 +542,7 @@ SOCK_TIMEOUT = 30               # 单连接读写超时秒数, 防慢连接长�
 # 升级方式: 从 GitHub 仓库拉 version.json (清单) 比对版本号, 再下 sentry-viewer.py 覆盖本机文件并重启。
 # 国内直连 raw.githubusercontent 与 fastly/testingcf.jsdelivr 会被 RST 或 TLS 干扰 (实测 1 秒内断开),
 # 下面这几个是逐个实测能通的 (数字为实测耗时); 全部并发竞速, 任一可用即可, 抖动时互相补位。
-APP_VERSION = "2026.12.03.035"
+APP_VERSION = "2026.12.03.036"
 VIEWER_BUILD = APP_VERSION
 OTA_REPOS = ["jiaoting/tesla-sentry-f50"]   # 仅保留作者仓库, 分支仍可选择
 OTA_DEFAULT_REPO = OTA_REPOS[0]
@@ -6603,7 +6603,7 @@ def thumb_file(fp, ss_t=1.0):
 # ---------- 在线清晰度: 按需转码 + eMMC 缓存 (设备端单任务串行, 防止重转码打崩内核) ----------
 # 源 1280x960 (4:3); 用固定目标码率: 公网 5G 上行只有 ~120KB/s, CRF 模式码率不可控会传不完
 # 8 核 T760 实测: -threads 8 + superfast 比 2 线程快一倍 (20s->10s/分钟片段), 内存峰值充足 (720p 后仍余 ~980MB)
-RES_SCALE = {"360p": (480, 360, 750), "480p": (640, 480, 1400), "720p": (960, 720, 2400)}  # 宽,高,kbps
+RES_SCALE = {"360p": (480, 360, 350), "480p": (640, 480, 800), "720p": (960, 720, 1300)}  # 宽,高,kbps
 # F50 转码保持单任务、默认 4 线程，与正常温控档一致，避免持续满载把设备推入过热。
 # 内存或散热紧张时可通过 TSF_TR_THREADS 进一步降低。
 TR_THREADS = max(1, min(8, int(os.environ.get("TSF_TR_THREADS", "4"))))
@@ -6611,7 +6611,7 @@ TR_THREADS = max(1, min(8, int(os.environ.get("TSF_TR_THREADS", "4"))))
 # 尽快把缓冲追到 6 倍速；温控降档、过热时仍按原档位收缩到 3/2/1 核。可用 TSF_PART_THREADS 调整。
 PART_THREADS = max(1, min(8, int(os.environ.get("TSF_PART_THREADS", "6"))))
 # 编码参数版本号: 参与缓存 key。改码率/帧率等参数时 +1, 旧缓存自动失效重新生成。
-RES_ENC_VER = "5"   # v5: 实时播放码率回落(750/1400/2400)、峰值收紧 1.5x、批量预读加大; 导出侧独立提高码率
+RES_ENC_VER = "6"   # v6: 实时播放码率下调(360/800/1300)、导出合成 CRF 14 提高清晰度
 RES_DIR = TRANSCODE_DIR  # 转码缓存放在归档区内(数据卡), 删归档视频时对应缓存会自动清理
 try:
     os.makedirs(RES_DIR, exist_ok=True)
@@ -14487,8 +14487,8 @@ def _export_worker(job_id, paths, out_path, total, wm, q="720p", opts=None):
         cmd += ["-filter_complex", ";".join(fc), "-map", last, "-map", "0:a?"]
         enc = require_encoder_args("veryfast")
         cmd += enc + ["-pix_fmt", "yuv420p", "-threads", "2"]
-        # 合成画面码率给足 (0.30 像素比特), 配合超采样与 CRF 15 保证信息条清晰
-        cmd += ["-crf", "15"]
+        # 合成画面码率给足 (0.30 像素比特), 配合超采样与 CRF 14 保证信息条清晰
+        cmd += ["-crf", "14"]
         cmd += ["-c:a", "aac", "-b:a", "96k",
                 "-movflags", "+faststart", "-progress", "pipe:1", "-nostats", out_path]
         env = dict(os.environ)
