@@ -93,13 +93,23 @@ run_update() {
         main|master|"") UPDATE_BRANCH="$UPDATE_MAIN_BRANCH" ;;
     esac
     [ -n "$UPDATE_BRANCH" ] || die "分支名不能为空"
+    say "开始更新: $UPDATE_REPO@$UPDATE_BRANCH"
 
     install_root=""
     tmpdir=""
     # ---- 本地 git 仓库: fetch + 快进合并, 只拉增量 ----
     if [ -d "$src/.git" ] && command -v git >/dev/null 2>&1; then
-        say "更新本地仓库并合并 ($UPDATE_REPO@$UPDATE_BRANCH)"
-        if git -C "$src" fetch --prune origin "$UPDATE_BRANCH"; then
+        fetch_timeout=""
+        if command -v timeout >/dev/null 2>&1; then
+            fetch_timeout="timeout 90"
+        fi
+        say "更新本地仓库并合并 ($UPDATE_REPO@$UPDATE_BRANCH, 最多等 90 秒)"
+        # 非交互 + 短连接超时: 设备没有 SSH 密钥/无法访问 GitHub 时快速失败,
+        # 不会卡在密码或 host key 提示上看起来"没有反应"。
+        if $fetch_timeout env GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/bin/true \
+                GIT_SSH_COMMAND='ssh -o BatchMode=yes -o ConnectTimeout=8' \
+                git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=20 \
+                -C "$src" fetch --prune origin "$UPDATE_BRANCH"; then
             cur=$(git -C "$src" symbolic-ref --short -q HEAD 2>/dev/null || true)
             if [ "$cur" != "$UPDATE_BRANCH" ]; then
                 say "切换分支: ${cur:-detached} -> $UPDATE_BRANCH"
@@ -111,7 +121,7 @@ run_update() {
                 || die "快进合并失败：本地有未提交改动或已经分叉，请先处理后再重试"
             install_root="$src"
         else
-            say "本地仓库无法连接 GitHub，改用压缩包下载"
+            say "本地仓库拉取失败或超时，改用压缩包下载"
         fi
     fi
 
@@ -124,7 +134,6 @@ run_update() {
 import json
 import os
 import re
-import shutil
 import sys
 import tarfile
 import urllib.request
@@ -163,7 +172,25 @@ for url in urls:
         print("尝试下载源: %s" % host, file=sys.stderr, flush=True)
         request = urllib.request.Request(url, headers={"User-Agent": "tsf-install-update"})
         with urllib.request.urlopen(request, timeout=60) as response, open(archive, "wb") as stream:
-            shutil.copyfileobj(response, stream, 1 << 20)
+            total = int(response.headers.get("Content-Length") or 0)
+            done = 0
+            step = -20
+            next_mb = 0
+            while True:
+                chunk = response.read(1 << 20)
+                if not chunk:
+                    break
+                stream.write(chunk)
+                done += len(chunk)
+                if total:
+                    pct = done * 100 // total
+                    if pct >= step + 20:
+                        step = pct
+                        print("已下载 %d%% (%d/%d MB)" % (pct, done >> 20, total >> 20),
+                              file=sys.stderr, flush=True)
+                elif (done >> 20) >= next_mb + 1:
+                    next_mb = done >> 20
+                    print("已下载 %d MB" % next_mb, file=sys.stderr, flush=True)
         if os.path.getsize(archive) < 100000:
             raise RuntimeError("下载文件过小: %d 字节" % os.path.getsize(archive))
         with tarfile.open(archive, "r:gz") as bundle:
