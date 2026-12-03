@@ -542,7 +542,7 @@ SOCK_TIMEOUT = 30               # 单连接读写超时秒数, 防慢连接长�
 # 升级方式: 从 GitHub 仓库拉 version.json (清单) 比对版本号, 再下 sentry-viewer.py 覆盖本机文件并重启。
 # 国内直连 raw.githubusercontent 与 fastly/testingcf.jsdelivr 会被 RST 或 TLS 干扰 (实测 1 秒内断开),
 # 下面这几个是逐个实测能通的 (数字为实测耗时); 全部并发竞速, 任一可用即可, 抖动时互相补位。
-APP_VERSION = "2026.12.03.010"
+APP_VERSION = "2026.12.03.011"
 VIEWER_BUILD = APP_VERSION
 OTA_REPOS = ["jiaoting/tesla-sentry-f50"]   # 仅保留作者仓库, 分支仍可选择
 OTA_DEFAULT_REPO = OTA_REPOS[0]
@@ -14267,6 +14267,13 @@ def _export_worker(job_id, paths, out_path, total, wm, q="720p", opts=None):
                 job["state"] = "error"
                 job["err"] = (msg or "ffmpeg 失败")[:300]
 
+    def wait_playback():
+        """有人在点播转码时先让路: 每 0.5s 轮询, 最多等 90s 免得被长时间占着卡住导出"""
+        waited = 0.0
+        while USER_TRANS[0] > 0 and waited < 90.0 and not cancelled():
+            time.sleep(0.5)
+            waited += 0.5
+
     try:
         if cancelled():
             return
@@ -14305,6 +14312,9 @@ def _export_worker(job_id, paths, out_path, total, wm, q="720p", opts=None):
         small = []
         if n > 1:
             for i, fp in enumerate(paths):
+                wait_playback()
+                if cancelled():
+                    return
                 sp = os.path.join(tmpdir, "c%d.mp4" % i)
                 cw, ch = cell[i] if i < len(cell) else (CW, CH)
                 vf = ("scale=%d:%d:force_original_aspect_ratio=increase,"
@@ -14355,6 +14365,9 @@ def _export_worker(job_id, paths, out_path, total, wm, q="720p", opts=None):
                 fail("水印生成失败: 无法读取片段时长, 请确认录像文件完整")
             return
 
+        wait_playback()
+        if cancelled():
+            return
         cmd = [FFMPEG_BIN, "-hide_banner", "-loglevel", "error", "-y", "-filter_threads", "1"]
         for f in small:
             cmd += ["-i", f]
