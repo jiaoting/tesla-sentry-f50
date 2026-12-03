@@ -542,7 +542,7 @@ SOCK_TIMEOUT = 30               # 单连接读写超时秒数, 防慢连接长�
 # 升级方式: 从 GitHub 仓库拉 version.json (清单) 比对版本号, 再下 sentry-viewer.py 覆盖本机文件并重启。
 # 国内直连 raw.githubusercontent 与 fastly/testingcf.jsdelivr 会被 RST 或 TLS 干扰 (实测 1 秒内断开),
 # 下面这几个是逐个实测能通的 (数字为实测耗时); 全部并发竞速, 任一可用即可, 抖动时互相补位。
-APP_VERSION = "2026.12.03.018"
+APP_VERSION = "2026.12.03.019"
 VIEWER_BUILD = APP_VERSION
 OTA_REPOS = ["jiaoting/tesla-sentry-f50"]   # 仅保留作者仓库, 分支仍可选择
 OTA_DEFAULT_REPO = OTA_REPOS[0]
@@ -7803,9 +7803,90 @@ def transcode_diag_fix():
     return {"ok": ok, "msg": msg, "actions": actions, "diag": diag}
 
 
+def _ff_err_line(txt):
+    """从 ffmpeg 报错里挑最有信息量的一行 (末行常是 'Nothing was written' 这种收尾噪声)"""
+    raw_lines = [x.strip() for x in (txt or "").splitlines() if x.strip()]
+    lines = []
+    for line in raw_lines:
+        low = line.lower()
+        if "terminating thread" in low or "nothing was written" in low:
+            continue
+        lines.append(line)
+    for keys in (("could not", "cannot", "can't", "no such", "not found",
+                  "permission denied", "no space", "unsupported", "unknown encoder"),
+                 ("device", "failed", "invalid argument")):
+        for line in lines:
+            low = line.lower()
+            if any(k in low for k in keys):
+                return line[-160:]
+    if lines:
+        return lines[-1][-160:]
+    return (raw_lines[-1][-160:] if raw_lines else "")
+
+
+def _vpu_env_report():
+    """分层定位 VPU 不可用的原因: ffmpeg 编码器 / 内核 v4l2 框架 / 设备节点 / 驱动模块"""
+    rel = os.uname().release if hasattr(os, "uname") else platform.release()
+    rep = {"kernel": rel, "modprobe": shutil.which("modprobe") or "", "kernel_v4l2": False,
+           "devices_read": False, "sysfs": 0, "dev": 0, "modules": [], "vendor": []}
+    try:
+        with open("/proc/devices") as f:
+            txt = f.read()
+        rep["devices_read"] = True
+        rep["kernel_v4l2"] = bool(re.search(r"^\s*\d+\s+video4linux", txt, re.M))
+    except Exception:
+        pass
+    rep["sysfs"] = len(glob.glob("/sys/class/video4linux/video*"))
+    rep["dev"] = len(glob.glob("/dev/video*"))
+    rep["vendor"] = []
+    try:
+        for name in os.listdir("/dev"):
+            if any(k in name.lower() for k in ("vcodec", "mpp", "vdec", "venus",
+                                               "hantro", "vpu", "mvx", "vsp")):
+                rep["vendor"].append("/dev/" + name)
+    except Exception:
+        pass
+    rep["vendor"] = rep["vendor"][:8]
+    try:
+        base = os.path.join("/lib/modules", rel)
+        for name in sorted(os.listdir(base)):
+            if not name.endswith(".ko"):
+                continue
+            low = name.lower()
+            if any(k in low for k in ("vcodec", "v4l2", "venus", "hantro", "vsp",
+                                      "vdec", "vidc", "mvx", "mpp")):
+                rep["modules"].append(name)
+    except Exception:
+        pass
+    rep["modules"] = rep["modules"][:24]
+    return rep
+
+
+def _vpu_try_load(rep):
+    """尝试 modprobe 与视频编解码相关的内核模块 (没有 udev 的系统需要手动加载)"""
+    acts = []
+    modprobe = rep.get("modprobe") or ""
+    if not modprobe:
+        return acts
+    cands = ["v4l2_mem2mem"]
+    for m in rep.get("modules") or []:
+        stem = re.sub(r"\.ko(\.\w+)?$", "", m)
+        if stem not in cands:
+            cands.append(stem)
+    for name in cands[:8]:
+        try:
+            p = subprocess.run([modprobe, name], stdin=subprocess.DEVNULL,
+                               capture_output=True, timeout=15)
+            if p.returncode == 0:
+                acts.append("已加载内核模块 %s" % name)
+        except Exception:
+            pass
+    return acts
+
+
 def vpu_enable(enable=True):
-    """一键启用/关闭 VPU 硬件编码: 补建节点 -> 能力探测 -> 真实播放参数实测出帧 ->
-    持久化开关 -> 旧缓存失效。返回 {ok,on,steps,err,codec}。"""
+    """一键启用/关闭 VPU 硬件编码: 按层排查 (内核框架 -> 驱动模块 -> 设备节点 -> ffmpeg 编码器 ->
+    真实播放参数实测), 全部通过才切换。返回 {ok,on,steps,err,codec}。"""
     steps = []
     if not enable:
         _VPU_PREFER[0] = False
@@ -7814,26 +7895,46 @@ def vpu_enable(enable=True):
         _V4L2_SMOKE.update(v=None, err="")
         return {"ok": True, "on": False, "steps": ["已关闭 VPU，转码恢复 CPU (libx264)"],
                 "err": "", "codec": "libx264"}
+
+    def fail(msg):
+        _VPU_PREFER[0] = False
+        ENC_TAG[0] = "x264"
+        save_settings({"vpu": False})
+        return {"ok": False, "on": False, "steps": steps, "err": msg, "codec": "libx264"}
+
+    rep = _vpu_env_report()
+    steps.append("内核 %s，/proc/devices 存在 video4linux(81)：%s"
+                 % (rep["kernel"], "是" if rep["kernel_v4l2"] else "否"))
+    if rep["devices_read"] and not rep["kernel_v4l2"] and not rep["sysfs"] and not rep["dev"]:
+        return fail("该固件内核没有 video4linux 框架（/proc/devices 缺 video4linux），"
+                    "驱动无法挂载到 V4L2，硬件编码在当前系统上无法启用")
+    try:
+        steps.extend(_vpu_try_load(rep))
+    except Exception as ex:
+        steps.append("模块加载异常：%s" % str(ex)[:80])
     try:
         steps.extend(_v4l2_autofix())
     except Exception as ex:
         steps.append("节点修复异常：%s" % str(ex)[:80])
+    rep.update(_vpu_env_report())
+    steps.append("sysfs 注册 %d 个 video 设备，/dev 存在 %d 个节点"
+                 % (rep["sysfs"], rep["dev"]))
+    if rep.get("vendor"):
+        steps.append("发现厂商私有编码设备：%s（FFmpeg 未提供对应驱动，暂不可用）"
+                     % "、".join(rep["vendor"][:4]))
     caps = ffmpeg_capabilities(refresh=True)
     if not caps["v4l2"]:
-        _VPU_PREFER[0] = False
-        ENC_TAG[0] = "x264"
-        save_settings({"vpu": False})
-        return {"ok": False, "on": False, "steps": steps,
-                "err": "当前 FFmpeg 未包含 h264_v4l2m2m 编码器", "codec": "libx264"}
+        return fail("当前 FFmpeg 未包含 h264_v4l2m2m 编码器")
+    if rep["sysfs"] == 0 and rep["dev"] == 0:
+        hints = ("内核模块列表里没有找到视频编解码驱动" if not rep["modules"]
+                 else "候选模块：%s" % "、".join(rep["modules"][:6]))
+        return fail("内核未注册任何 V4L2 视频设备（0 个节点），%s。"
+                    "说明此固件没有可用的硬件编码驱动，无法启用 VPU" % hints)
     _V4L2_SMOKE.update(v=None, err="")
     ok, err = v4l2_smoke()
     if not ok:
-        _VPU_PREFER[0] = False
-        ENC_TAG[0] = "x264"
-        save_settings({"vpu": False})
         steps.append("已枚举 video 节点 %d 个" % len(v4l2_nodes()))
-        return {"ok": False, "on": False, "steps": steps,
-                "err": err or "VPU 实测无法出帧", "codec": "libx264"}
+        return fail("VPU 实测无法出帧：%s" % (_ff_err_line(err) or "未知原因"))
     # 再用真实播放参数 (nv12 + 码率 + GOP) 复测, 通过才算可用
     try:
         sample = _bench_sample()
@@ -7844,12 +7945,8 @@ def vpu_enable(enable=True):
                  "-g", "24", "-f", "null", "-"])
         p = subprocess.run(test, stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
         if p.returncode != 0:
-            e = (p.stderr or b"").decode("utf-8", "replace").strip()[-200:]
-            _VPU_PREFER[0] = False
-            ENC_TAG[0] = "x264"
-            save_settings({"vpu": False})
-            return {"ok": False, "on": False, "steps": steps,
-                    "err": "播放参数实测失败：" + (e or "未知原因"), "codec": "libx264"}
+            e = (p.stderr or b"").decode("utf-8", "replace")
+            return fail("播放参数实测失败：%s" % (_ff_err_line(e) or "未知原因"))
     except Exception as ex:
         steps.append("播放参数复测跳过：%s" % str(ex)[:80])
     _VPU_PREFER[0] = True
