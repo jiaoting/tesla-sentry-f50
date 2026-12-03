@@ -163,8 +163,8 @@ python3 scripts/install.py --help
 | `check` / `--check` | 只读预检 |
 | `apply` / `--apply` | 安装或更新文件，不默认启动 |
 | `install` | 安装并启动；也是 `install.sh` 默认动作 |
-| `update` | 从 GitHub 拉取最新仓库并原地升级（默认 `dev` 分支，保留镜像、录像、账号与设置） |
-| `update --branch NAME` | 指定更新分支，例如 `update --branch F50` |
+| `update` | 拉取最新仓库并原地升级：默认主分支 `F50`，本地是 git 仓库时用 fetch + 快进合并，否则下载压缩包；保留镜像、录像、账号与设置 |
+| `update --branch NAME` | 指定更新分支，例如 `update --branch dev`；未指定时优先使用网页「更新」里保存的分支 |
 | `rollback` / `--rollback` | 回滚程序与配置备份 |
 | `--start` | 与 `apply` 搭配，安装后启动 |
 | `--init-card` | 显式允许格式化并挂载未初始化的数据卡 |
