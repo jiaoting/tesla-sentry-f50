@@ -542,7 +542,7 @@ SOCK_TIMEOUT = 30               # 单连接读写超时秒数, 防慢连接长�
 # 升级方式: 从 GitHub 仓库拉 version.json (清单) 比对版本号, 再下 sentry-viewer.py 覆盖本机文件并重启。
 # 国内直连 raw.githubusercontent 与 fastly/testingcf.jsdelivr 会被 RST 或 TLS 干扰 (实测 1 秒内断开),
 # 下面这几个是逐个实测能通的 (数字为实测耗时); 全部并发竞速, 任一可用即可, 抖动时互相补位。
-APP_VERSION = "2026.12.03.003"
+APP_VERSION = "2026.12.03.004"
 VIEWER_BUILD = APP_VERSION
 OTA_REPOS = ["jiaoting/tesla-sentry-f50"]   # 仅保留作者仓库, 分支仍可选择
 OTA_DEFAULT_REPO = OTA_REPOS[0]
@@ -11336,7 +11336,8 @@ def _wm_ass_multi(fp, ss, dur, meta, size, cells, opts):
     TA = "%02X" % int(round(255 * (1 - alpha)))
 
     # 预览 1em = 单格宽 / 22 (预览字号 = 格宽/22, 列数随画面数量变化)
-    _cw = int((cells or [{}])[0].get("w") or (W / 3.0))
+    # 单路 (cells 为空) 时整幅画面就是"一格", 之前误用 W/3 让字号只有预览的 1/3, 8-13px 的中文必然糊
+    _cw = int((cells or [{}])[0].get("w") or W)
     u = _cw / 22.0 * fsc
     narrow = W < 560
     f_date = max(7, int(round(0.78 * u)))
@@ -11639,7 +11640,7 @@ def _wm_ass_multi(fp, ss, dur, meta, size, cells, opts):
     cell_sig = ";".join("%s@%d,%d,%d,%d,%s" % (c.get("label"), c["x"], c["y"], c["w"], c["h"], c.get("pos"))
                         for c in (cells or []))
     p = os.path.join(RES_DIR, "wm-%s.ass" % hashlib.md5(
-        ("%s|%d|%d|%dx%d|multi10|%s|%s|a%.2f|f%.2f|t%d" % (fp, int(ss), dur, W, H, sig, cell_sig, alpha, fsc, len(frames))).encode()).hexdigest()[:16])
+        ("%s|%d|%d|%dx%d|multi11|%s|%s|a%.2f|f%.2f|t%d" % (fp, int(ss), dur, W, H, sig, cell_sig, alpha, fsc, len(frames))).encode()).hexdigest()[:16])
     with open(p, "w", encoding="utf-8") as fo:
         fo.write("\n".join(lines) + "\n")
     return p
@@ -14235,7 +14236,8 @@ def _export_worker(job_id, paths, out_path, total, wm, q="720p", opts=None):
                 vf = ("scale=%d:%d:force_original_aspect_ratio=increase,"
                       "crop=%d:%d,setsar=1,fps=%d" % (cw, ch, cw, ch, fps))
                 enc = require_encoder_args("veryfast")
-                extra = ["-crf", "20"] if enc[1] == "libx264" else ["-b:v", "2500k"]
+                # 中间层只是过渡, 但要避免二次压缩把画面细节吃掉 (宁可高一点)
+                extra = ["-crf", "18"] if enc[1] == "libx264" else ["-b:v", "3500k"]
                 code, err = _ffrun([FFMPEG_BIN, "-nostdin", "-hide_banner", "-loglevel", "error",
                                     "-threads", "2", "-i", fp, "-vf", vf, "-an"]
                                    + enc + extra + ["-threads", "2", "-y", sp], timeout=600, job_id=job_id)
@@ -14302,9 +14304,9 @@ def _export_worker(job_id, paths, out_path, total, wm, q="720p", opts=None):
         enc = require_encoder_args("veryfast")
         cmd += enc + ["-pix_fmt", "yuv420p", "-threads", "2"]
         if enc[1] == "libx264":
-            cmd += ["-crf", "20"]
+            cmd += ["-crf", "18"]          # 水印是高频细节, CRF 20 会把小字压糊
         else:
-            cmd += ["-b:v", "%dk" % max(3000, int(OW * OH * fps * 0.14 / 1000.0))]
+            cmd += ["-b:v", "%dk" % max(3600, int(OW * OH * fps * 0.18 / 1000.0))]
         cmd += ["-c:a", "aac", "-b:a", "96k",
                 "-movflags", "+faststart", "-progress", "pipe:1", "-nostats", out_path]
         env = dict(os.environ)
