@@ -542,7 +542,7 @@ SOCK_TIMEOUT = 30               # 单连接读写超时秒数, 防慢连接长�
 # 升级方式: 从 GitHub 仓库拉 version.json (清单) 比对版本号, 再下 sentry-viewer.py 覆盖本机文件并重启。
 # 国内直连 raw.githubusercontent 与 fastly/testingcf.jsdelivr 会被 RST 或 TLS 干扰 (实测 1 秒内断开),
 # 下面这几个是逐个实测能通的 (数字为实测耗时); 全部并发竞速, 任一可用即可, 抖动时互相补位。
-APP_VERSION = "2026.12.03.030"
+APP_VERSION = "2026.12.03.031"
 VIEWER_BUILD = APP_VERSION
 OTA_REPOS = ["jiaoting/tesla-sentry-f50"]   # 仅保留作者仓库, 分支仍可选择
 OTA_DEFAULT_REPO = OTA_REPOS[0]
@@ -13195,11 +13195,13 @@ def _encode_preview_parts(fp, quality, prefix, index, duration, transport, ahead
     if startup_boost:
         batch_size = 3
     elif warm:
-        batch_size = 6
+        batch_size = 4
     elif bulk:
-        batch_size = 12 if fast_hd else 14
+        batch_size = 8
     else:
-        batch_size = 10
+        batch_size = 4
+    # 预读批次不宜过大: 单批 4 秒左右, 即使正在预读时用户开始播放,
+    # 抢占后最多也只浪费一两秒编码; 批次太大 (10~14 秒) 会让起播明显等待。
     count = min(batch_size if (ahead or warm) else 1, end - index)
     for step in range(1, count):
         if os.path.isfile("%s%d.%s" % (prefix, index + step, transport)):
@@ -13347,9 +13349,9 @@ def preview_part(fp, quality, index, duration, transport, ahead, connected, warm
         # 每一路的新请求都把上一路的 ffmpeg 进程杀掉, 结果谁也无法推进。
         if priority == 0:
             _part_waiters.insert(0, ticket)
-            # 多槽并行时不再杀进程: 可见请求插到队首后必然占据一个槽, 预读可以继续。
-            # 单槽模式 (TSF_PART_SLOTS=1) 仍保留抢占后台补缓存任务的行为。
-            preempt = PART_SLOTS == 1 and _part_running_prio[0] >= 3
+            # 单槽模式才抢占预读/后台批次 (多槽时并行槽各自推进, 且当前进程指针只记录一个,
+            # 盲目 kill 可能误杀另一路可见画面); 预读批次已缩短到 4 秒, 多槽下最多等一两秒。
+            preempt = PART_SLOTS == 1 and _part_running_prio[0] >= 2
         else:
             place = next((i for i, (queued_priority, _) in enumerate(_part_waiters) if queued_priority > priority), len(_part_waiters))
             _part_waiters.insert(place, ticket)
