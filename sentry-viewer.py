@@ -542,7 +542,7 @@ SOCK_TIMEOUT = 30               # 单连接读写超时秒数, 防慢连接长�
 # 升级方式: 从 GitHub 仓库拉 version.json (清单) 比对版本号, 再下 sentry-viewer.py 覆盖本机文件并重启。
 # 国内直连 raw.githubusercontent 与 fastly/testingcf.jsdelivr 会被 RST 或 TLS 干扰 (实测 1 秒内断开),
 # 下面这几个是逐个实测能通的 (数字为实测耗时); 全部并发竞速, 任一可用即可, 抖动时互相补位。
-APP_VERSION = "2026.12.03.012"
+APP_VERSION = "2026.12.03.013"
 VIEWER_BUILD = APP_VERSION
 OTA_REPOS = ["jiaoting/tesla-sentry-f50"]   # 仅保留作者仓库, 分支仍可选择
 OTA_DEFAULT_REPO = OTA_REPOS[0]
@@ -7491,7 +7491,8 @@ def _bench_encode(sample, out, encoder, width, height, kbps, seconds,
         proc = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True,
                               text=True, timeout=180, errors="replace")
         ok = proc.returncode == 0
-        err = (proc.stderr or "").strip()[-300:]
+        # 首行才是真正原因(如 Could not open device /dev/video0), 尾部只是收尾报错
+        err = (proc.stderr or "").strip()[:280]
     except Exception as ex:
         ok, err = False, str(ex)[:300]
     wall = time.perf_counter() - started
@@ -7546,12 +7547,42 @@ def _v4l2_node_caps(path):
         os.close(fd)
 
 
+def _v4l2_sysfs():
+    """列出内核已注册的 video 设备 (/sys/class/video4linux)。
+
+    OpenWrt 之类的系统没有 udev, 驱动注册了设备但 /dev 下可能没节点,
+    这种情况可以用 mknod 补出来。"""
+    out = []
+    for p in sorted(glob.glob("/sys/class/video4linux/video*")):
+        name = os.path.basename(p)
+        info = {"sysfs": p, "path": "/dev/" + name}
+        try:
+            with open(os.path.join(p, "name")) as f:
+                info["name"] = f.read().strip()[:40]
+        except Exception:
+            pass
+        try:
+            with open(os.path.join(p, "dev")) as f:
+                major, minor = [int(x) for x in f.read().strip().split(":")]
+                info.update(major=major, minor=minor)
+        except Exception:
+            pass
+        out.append(info)
+    return out
+
+
 def v4l2_nodes():
-    """枚举 /dev/video*, 返回能力列表 (含 m2m 标记), 供对比/诊断使用。"""
-    nodes = []
+    """枚举 video 设备: /dev 下真实存在的读能力, 只在 sysfs 注册的标记为缺节点。"""
+    nodes, seen = [], set()
     for path in sorted(glob.glob("/dev/video*"),
                        key=lambda p: (len(p), p)):
         nodes.append(_v4l2_node_caps(path))
+        seen.add(path)
+    for info in _v4l2_sysfs():
+        if info["path"] in seen:
+            continue
+        info["error"] = "设备节点不存在(仅内核 sysfs 注册, /dev 下缺节点)"
+        nodes.append(info)
     return nodes
 
 
@@ -7605,11 +7636,12 @@ def transcode_bench(seconds=6, quality="480p"):
 
             vpu_out = os.path.join(tmp, "h264_v4l2m2m.mp4")
             nodes = v4l2_nodes()
-            m2m = [n for n in nodes if n.get("m2m")]
+            usable = [n for n in nodes if not n.get("error")]
+            m2m = [n for n in usable if n.get("m2m")]
             variants = [(pix, list(extra), tag) for pix, extra, tag in VPU_BENCH_VARIANTS]
             if _ffmpeg_encoder_has_option("h264_v4l2m2m", "device"):
                 # 部分内核同时注册了解码/编码节点, 必须显式指定编码节点
-                for node in (m2m or nodes):
+                for node in (m2m or usable):
                     for pix in ("nv12", "yuv420p"):
                         variants.append((pix, ["-device", node["path"],
                                                "-num_capture_buffers", "8"],
@@ -7643,10 +7675,16 @@ def transcode_bench(seconds=6, quality="480p"):
         if vpu_row is not None and not vpu_row.get("ok"):
             last_err = (vpu_row.get("err") or "").strip()
             low = last_err.lower()
+            missing = [n["path"] for n in nodes
+                       if "缺节点" in (n.get("error") or "")]
             if not nodes:
-                why = "本机没有 /dev/video* 设备节点，内核未暴露 V4L2 接口"
+                why = "内核没有注册任何 video 设备（/dev 与 /sys/class/video4linux 均无）"
+            elif missing and not m2m:
+                why = ("内核已注册 %s，但 /dev 下没有对应设备节点（系统缺 udev/mdev），"
+                       "在「诊断」里点一键修复创建节点后重试"
+                       % "、".join(missing[:4]))
             elif not m2m:
-                why = ("/dev/video* 里没有 mem2mem 节点（该固件只暴露解码，未暴露硬件编码），"
+                why = ("video 设备里没有 mem2mem 节点（该固件只暴露解码，未暴露硬件编码），"
                        "硬件编码在该机型上不可用")
             elif "permission" in low or "eacces" in low:
                 why = ("编码节点存在但无读写权限（%s），可在「诊断」里点一键修复"
@@ -7697,6 +7735,17 @@ def transcode_diag_fix():
                 touched = True
             except Exception as ex:
                 actions.append("%s 权限修复失败：%s" % (path, str(ex)[:60]))
+        elif path and "缺节点" in (node.get("error") or "") \
+                and node.get("major") and node.get("minor"):
+            # 内核 sysfs 有设备但 /dev 没节点 (无 udev/mdev 的系统): 手工补节点
+            try:
+                if not os.path.exists(path):
+                    os.mknod(path, stat.S_IFCHR | 0o666,
+                             os.makedev(node["major"], node["minor"]))
+                actions.append("已创建设备节点 %s" % path)
+                touched = True
+            except Exception as ex:
+                actions.append("%s 创建失败：%s" % (path, str(ex)[:60]))
     if ff_broken:
         try:
             ok, msg = ffmpeg_fix()
