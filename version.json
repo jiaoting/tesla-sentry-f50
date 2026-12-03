@@ -1,5 +1,5 @@
 {
-  "version": "2026.12.03.001",
+  "version": "2026.12.03.002",
   "date": "2026-12-03",
   "files": [
     "storage_allocation.py",
@@ -15,6 +15,7 @@
     "source_url": "https://johnvansickle.com/ffmpeg/releases/ffmpeg-7.0.2-arm64-static.tar.xz"
   },
   "notes": [
+    "导出信息条：方向盘放大到与挡位绿圆一致，AP 启用改为方向盘变蓝（去掉 AP 文字），左右转向以方向盘为轴对称，定速文字与刹车同字号同色，km/h 紧靠时速",
     "修复「对比 VPU / CPU」失败：带查询参数的 POST 请求未匹配路由，返回 not found 导致前端解析报错",
     "修复带行车遥测的片段导出必定失败（水印脚本变量未定义），失败原因不再一律误报为缺少字体",
     "导出管理新增后台导出进度条与失败原因，完成后自动刷新列表",
