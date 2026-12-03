@@ -556,7 +556,8 @@ class Installer:
             if upgrade:
                 for key in ('TSF_VIDEO_ROOT', 'TSF_IMG', 'TSF_ARCHIVE', 'TSF_TRANSCODE_DIR',
                             'TSF_LOG_DIR', 'TSF_LIVE_LOG', 'TSF_LIVE_STATE',
-                            'TSF_CARD_MNT', 'TSF_CARD_UUID'):
+                            'TSF_CARD_MNT', 'TSF_CARD_UUID',
+                            'TSF_PYTHON', 'TSF_FONTS', 'PATH'):
                     if old.get(key):
                         settings[key] = old[key]
                 for key in ('TSF_VIDEO_ROOT', 'TSF_IMG', 'TSF_ARCHIVE', 'TSF_TRANSCODE_DIR'):
@@ -1025,7 +1026,7 @@ class Installer:
         for name in ('blkid', 'flock', 'mount', 'umount', 'readlink', 'setsid'):
             if not self.tool(name):
                 raise InstallError('缺少工具：' + name)
-        run([self.python() if self.runtime else '/usr/bin/python3', '-c',
+        run([self.python(), '-c',
              'import sys,ssl,fcntl,http.server,zipfile,threading; assert sys.version_info >= (3,11)'])
         if self.runtime:
             self.runtime_selftest()
@@ -1360,6 +1361,13 @@ class Installer:
                     shutil.copyfile(self.runtime / name, target)
                     os.chmod(target, info['mode'])
                 shutil.copyfile(self.runtime / 'manifest.json', staging / 'runtime/manifest.json')
+            else:
+                # 从 GitHub 源码包升级时没有 runtime/: 保留设备上已有的离线运行库,
+                # 否则 Python/ffmpeg 会被一起删掉, 升级后服务起不来。
+                existing_runtime = app / 'runtime'
+                if existing_runtime.is_dir():
+                    shutil.copytree(existing_runtime, staging / 'runtime', symlinks=True)
+                    print('保留现有离线运行库: %s' % existing_runtime, flush=True)
             for dest, src in self.payload().items():
                 if dest.startswith(APP + '/'):
                     target = staging / PurePosixPath(dest).relative_to(APP)
