@@ -432,11 +432,27 @@ tail -n 100 /mnt/sdcard/tesla-sentry/logs/tesla-live.log
 /etc/init.d/tesla-viewer status
 ```
 
-5. 使用源码目录更新时，确认更新的是设备实际部署的版本：
+5. 使用源码目录更新时，优先用 `update` 子命令（默认主分支 `F50`）：
+
+```sh
+# git 仓库会 fetch + 快进合并；不是仓库或拉取失败时自动下载压缩包
+./install.sh update
+
+# 指定分支
+./install.sh update --branch dev
+```
+
+不使用 `update` 时也可以手动更新，但要确认更新的是设备实际部署的版本：
 
 ```sh
 git pull
 ./install.sh install
+```
+
+执行 `update` 前先确认脚本版本，旧版 `install.sh` 不认识该子命令：
+
+```sh
+grep -n "UPDATE_MAIN_BRANCH" install.sh
 ```
 
 回滚针对最近一次升级前的程序与配置备份，不等于恢复已删除录像。OTA 后新增脚本通常由后续清单维护；涉及 MU300 固件协调脚本时，首次启用仍需完整安装或按固件要求配套部署，不能只创建模式标记文件。

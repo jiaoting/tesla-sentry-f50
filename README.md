@@ -138,6 +138,12 @@ sudo ./install.sh install --install-deps
 sudo ./install.sh apply --install-deps \
   --ffmpeg /usr/bin/ffmpeg --ffprobe /usr/bin/ffprobe
 
+# 从 GitHub 拉取最新仓库并原地升级（默认主分支 F50，保留数据）
+sudo ./install.sh update
+
+# 指定分支更新
+sudo ./install.sh update --branch dev
+
 # 升级后网页无法启动时，恢复最近一次升级前备份
 sudo ./install.sh rollback
 
@@ -164,7 +170,7 @@ python3 scripts/install.py --help
 | `apply` / `--apply` | 安装或更新文件，不默认启动 |
 | `install` | 安装并启动；也是 `install.sh` 默认动作 |
 | `update` | 拉取最新仓库并原地升级：默认主分支 `F50`，本地是 git 仓库时用 fetch + 快进合并，否则下载压缩包；保留镜像、录像、账号与设置 |
-| `update --branch NAME` | 指定更新分支，例如 `update --branch dev`；未指定时优先使用网页「更新」里保存的分支 |
+| `update --branch NAME` | 指定更新分支，例如 `update --branch dev`；未指定时依次使用 `TSF_OTA_BRANCH`、网页「更新」保存的分支，最后回落到主分支 `F50` |
 | `rollback` / `--rollback` | 回滚程序与配置备份 |
 | `--start` | 与 `apply` 搭配，安装后启动 |
 | `--init-card` | 显式允许格式化并挂载未初始化的数据卡 |
@@ -177,6 +183,8 @@ python3 scripts/install.py --help
 | `--archive-gb N` | 旧命令兼容参数；归档容量请在网页设置 |
 | `--drive-gb N` | 旧命令兼容参数；驾驶记录容量请在网页设置 |
 
+> `update` 会切换到目标分支并在工作区执行快进合并；仓库有未提交改动或已经分叉时会报错停止，不会覆盖本地代码。git 拉取失败/超时（非交互，最多 90 秒）会自动回退为下载仓库压缩包。旧版 `install.sh` 不认识 `update`，可先用 `grep -n UPDATE_MAIN_BRANCH install.sh` 确认。
+
 ### 4. 首次使用
 
 1. 浏览器打开 `http://<F50-IP>:8080`，账号默认为 `admin`；首次安装为空密码并进入设置流程，请立即设置新密码。
@@ -188,6 +196,13 @@ python3 scripts/install.py --help
 
 ```sh
 # 源码升级：进入实际克隆目录后执行
+# git 仓库会 fetch + 快进合并（只拉增量）；不是仓库时自动下载压缩包
+sudo ./install.sh update
+
+# 指定分支（不指定时优先用网页「更新」保存的分支，否则主分支 F50）
+sudo ./install.sh update --branch dev
+
+# 传统方式：先手动 git pull 再重新安装
 git pull
 sudo ./install.sh install
 
@@ -386,7 +401,7 @@ iOS 原生全屏及元素全屏的系统手势会在放大后平移时退出。�
 
 ### OTA 检查或升级失败？
 
-确认设备能访问至少一个下载源，查看页面列出的逐源错误和日志。升级后服务异常时使用 `sudo ./install.sh rollback`；仍无法恢复时按故障排查文档收集日志。
+确认设备能访问至少一个下载源，查看页面列出的逐源错误和日志。也可以在设备的仓库目录直接用命令行更新：`sudo ./install.sh update`（默认主分支 `F50`，`--branch` 可指定分支；git 仓库增量合并，否则下载压缩包）。卡住时用 `sudo sh -x ./install.sh update` 观察停在哪一步。升级后服务异常时使用 `sudo ./install.sh rollback`；仍无法恢复时按故障排查文档收集日志。
 
 ---
 
