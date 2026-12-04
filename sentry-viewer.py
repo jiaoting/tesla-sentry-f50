@@ -542,7 +542,7 @@ SOCK_TIMEOUT = 30               # 单连接读写超时秒数, 防慢连接长�
 # 升级方式: 从 GitHub 仓库拉 version.json (清单) 比对版本号, 再下 sentry-viewer.py 覆盖本机文件并重启。
 # 国内直连 raw.githubusercontent 与 fastly/testingcf.jsdelivr 会被 RST 或 TLS 干扰 (实测 1 秒内断开),
 # 下面这几个是逐个实测能通的 (数字为实测耗时); 全部并发竞速, 任一可用即可, 抖动时互相补位。
-APP_VERSION = "2026.12.03.038"
+APP_VERSION = "2026.12.03.039"
 VIEWER_BUILD = APP_VERSION
 OTA_REPOS = ["jiaoting/tesla-sentry-f50"]   # 仅保留作者仓库, 分支仍可选择
 OTA_DEFAULT_REPO = OTA_REPOS[0]
@@ -6611,7 +6611,7 @@ TR_THREADS = max(1, min(8, int(os.environ.get("TSF_TR_THREADS", "4"))))
 # 尽快把缓冲追到 6 倍速；温控降档、过热时仍按原档位收缩到 3/2/1 核。可用 TSF_PART_THREADS 调整。
 PART_THREADS = max(1, min(8, int(os.environ.get("TSF_PART_THREADS", "6"))))
 # 编码参数版本号: 参与缓存 key。改码率/帧率等参数时 +1, 旧缓存自动失效重新生成。
-RES_ENC_VER = "7"   # v7: 360p 降为 240kbps/15fps (6 宫格实时性), 导出合成 CRF 14
+RES_ENC_VER = "8"   # v8: 帧率恢复 24fps, 360p 240kbps; 温控降档阈值放宽到 74℃
 RES_DIR = TRANSCODE_DIR  # 转码缓存放在归档区内(数据卡), 删归档视频时对应缓存会自动清理
 try:
     os.makedirs(RES_DIR, exist_ok=True)
@@ -12708,13 +12708,13 @@ def preview_cores():
             return _thermal_mode
         rising = (_thermal_value is not None and elapsed <= 2
                   and hot >= 65 and hot - _thermal_value >= 3 * elapsed)
-        if hot >= 78:
+        if hot >= 80:
             if not _thermal_hold:
                 _thermal_hold_since = now
             _thermal_hold = True
             _thermal_recovering = False
         if _thermal_hold:
-            if hot is not None and hot < 70:
+            if hot is not None and hot < 74:
                 if _thermal_cool_since is None:
                     _thermal_cool_since = now
                 if now - _thermal_cool_since >= 3:
@@ -12735,7 +12735,7 @@ def preview_cores():
             # Resume at reduced load; require a second stable cool interval before
             # returning to normal throughput and the existing startup boost.
             _thermal_mode = 2
-            if hot < 65:
+            if hot < 74:
                 if _thermal_cool_since is None:
                     _thermal_cool_since = now
                 if now - _thermal_cool_since >= 3:
@@ -12744,7 +12744,7 @@ def preview_cores():
                     _thermal_mode = 3
             else:
                 _thermal_cool_since = None
-        elif hot >= 70 or rising or (_thermal_mode == 2 and hot >= 67):
+        elif hot >= 74 or rising or (_thermal_mode == 2 and hot >= 71):
             _thermal_mode = 2
         else:
             _thermal_mode = 3
@@ -12767,7 +12767,7 @@ def part_encode_cores():
     """播放分片转码可用核心数：正常温度给 PART_THREADS 核（默认 6），尽量跑到 6 倍速；
     温度偏高（>=70℃）或温控已降档时沿用原有 3/2/1 核，避免为了起播把设备推入过热。"""
     mode = preview_cores()          # 顺带刷新 _thermal_value
-    if mode >= 3 and (_thermal_value is None or _thermal_value < 70):
+    if mode >= 3 and (_thermal_value is None or _thermal_value < 74):
         return PART_THREADS
     return mode
 
@@ -13213,9 +13213,6 @@ def _encode_preview_parts(fp, quality, prefix, index, duration, transport, ahead
             break
     length = duration - index * seconds if index + count == end else count * seconds
     width, height, bitrate = RES_SCALE[quality]
-    # 360p 用于 6 宫格全览, 15fps 编码量比 24fps 少约 37%, 让多路转码跟得上实时播放;
-    # 单路/4 路仍为 24fps。
-    pfps = 15 if quality == "360p" else 24
     level = "3.1" if quality == "720p" else "3.0"
     scale = "scale=%d:%d" % (width, height)
     if fast_hd:
@@ -13229,15 +13226,15 @@ def _encode_preview_parts(fp, quality, prefix, index, duration, transport, ahead
                 "-profile:v", "main", "-level", level, "-threads:v", str(enc_cores),
                 "-b:v", "%dk" % bitrate, "-maxrate", "%dk" % (bitrate * 3 // 2),
                 "-bufsize", "%dk" % (bitrate * 3 // 2),
-                "-g", str(pfps * seconds), "-sc_threshold", "0",
+                "-g", str(24 * seconds), "-sc_threshold", "0",
                 "-force_key_frames", "expr:gte(t,n_forced*%d)" % seconds]
     cmd = ["sh", "-c", 'echo 300 > /proc/self/oom_score_adj 2>/dev/null; exec "$0" "$@"',
            FFMPEG_BIN, "-nostdin", "-loglevel", "error", "-progress", progress_path, "-nostats",
            "-ss", str(index * seconds), "-threads", str(enc_cores), "-i", fp,
-           "-frames:v", str(max(1, math.ceil(length * pfps - .0001))), "-map", "0:v:0", "-an", "-filter_threads", "1",
-           "-vf", "setpts=PTS-STARTPTS,fps=%d:start_time=0," % pfps + scale + ",tpad=stop_mode=clone:stop_duration=0.1",
+           "-frames:v", str(max(1, math.ceil(length * 24 - .0001))), "-map", "0:v:0", "-an", "-filter_threads", "1",
+           "-vf", "setpts=PTS-STARTPTS,fps=24:start_time=0," + scale + ",tpad=stop_mode=clone:stop_duration=0.1",
            *enc_args, *enc_tail,
-           "-f", "segment", "-segment_time_delta", "%.6f" % (1.0 / (pfps * 2)), "-segment_start_number", str(index)]
+           "-f", "segment", "-segment_time_delta", "0.020833", "-segment_start_number", str(index)]
     cmd += ["-x264-params", "aq-mode=3"]
     if count > 1:
         cmd += ["-segment_times", ",".join(str(i * seconds) for i in range(1, count))]
