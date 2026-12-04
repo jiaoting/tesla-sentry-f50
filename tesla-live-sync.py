@@ -446,10 +446,48 @@ def safe_dest(*parts):
 
 
 def same_file(path, size):
+    """目标已存在且大小正确; 0 字节视为没有, 否则会一直跳过不再重抄。"""
     try:
-        return os.path.getsize(path) == size
+        st = os.stat(path)
     except OSError:
         return False
+    return stat.S_ISREG(st.st_mode) and st.st_size == size and st.st_size > 0
+
+
+# ---- 归档片段体检: 硬链接共享 inode, 一旦链到一个没写完/缺 moov 的文件, 各分类都会播不出 ----
+MP4_CHECKED = {}
+
+
+def mp4_file_ok(path):
+    """归档里的 MP4 是否真的有 moov 索引(能播); 结果按 (大小, mtime) 缓存。"""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return False
+    if not stat.S_ISREG(st.st_mode) or st.st_size <= 0:
+        return False
+    key = (path, st.st_size, st.st_mtime_ns)
+    hit = MP4_CHECKED.get(key)
+    if hit is not None:
+        return hit
+    if len(MP4_CHECKED) > 8192:
+        MP4_CHECKED.clear()
+    ok = mp4_has_index(lambda pos, count: _file_read(path, pos, count), st.st_size)
+    MP4_CHECKED[key] = ok
+    return ok
+
+
+def dest_health(path, size):
+    """已存在目标的可用性: ok=可跳过, blank=大小对但播不了(硬链接坏), missing=需要重抄。"""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return "missing"
+    if not stat.S_ISREG(st.st_mode) or st.st_size != size or st.st_size <= 0:
+        return "missing"
+    if st.st_nlink > 1 and not mp4_file_ok(path):
+        return "blank"
+    return "ok"
 
 
 # ---- 硬链接复用: 同一段视频在哨兵/手动保存/驾驶记录/实时滚动里重复出现时只占一份数据块 ----
@@ -561,6 +599,8 @@ def try_hardlink(exfat, entry, dest):
             continue
         if not stat.S_ISREG(st.st_mode) or st.st_size != entry.size:
             continue
+        if not mp4_file_ok(candidate):
+            continue             # 候选本身放不了, 不能把空白片段链到别的分类
         if not _same_content(exfat, entry, candidate):
             continue
         try:
@@ -894,8 +934,13 @@ def do_sync(exfat, state, quiet=False, cats=CATS, recent=None):
         key = "%s/%s/%s" % (cat, ev, name)
         sig = [e.size, e.vdl, e.mtime]
         dest = safe_dest(cat, ev, name)
-        if same_file(dest, e.size):
+        health = dest_health(dest, e.size)
+        if health == "ok":
             continue
+        if health == "blank":
+            # 硬链接/旧归档指向缺 moov 的坏片段: 先摘掉这条链接, 本轮重新完整复制
+            _unlink_quiet(dest)
+            log("归档片段不可播, 重新同步: %s" % key)
         if cat == "RecentClips" and e.vdl < e.size:
             continue
         old_fail = failures.get(key)
@@ -920,8 +965,9 @@ def do_sync(exfat, state, quiet=False, cats=CATS, recent=None):
             continue
         try:
             t0 = time.monotonic()
-            require = cat == "RecentClips"
-            if require and not source_has_mp4_index(exfat, e):
+            # 所有分类都要求 moov 已写齐: 只靠"两轮大小一致"仍可能抄到暂停写入的半截片段
+            require = True
+            if not source_has_mp4_index(exfat, e):
                 raise ClipNotReady
             linked = try_hardlink(exfat, e, dest)
             n = e.size if linked else copy_entry(exfat, e, dest, require_index=require)
@@ -983,14 +1029,64 @@ def dump(exfat):
             print("   %s %-40s size=%d" % ("DIR " if it.is_dir else "FILE", it.name, it.size))
 
 
+def check_links():
+    """归档片段与硬链接体检: 返回问题条数 (0=正常)。
+
+    重点排查"能读到文件头但播不出来"的片段: 0 字节、缺 moov、以及硬链接
+    链到的源本身就是坏片段 —— 这类文件在网页上表现为整段空白。
+    """
+    root = os.path.realpath(ARCHIVE)
+    names, problems = {}, []
+    files = shared = 0
+    for cat in CATS + ("DriveClips",):
+        base = os.path.join(root, cat)
+        if not os.path.isdir(base):
+            continue
+        for dirpath, dirs, entries in os.walk(base):
+            dirs[:] = [d for d in dirs if not os.path.islink(os.path.join(dirpath, d))]
+            for name in entries:
+                if not name.lower().endswith(".mp4"):
+                    continue
+                path = os.path.join(dirpath, name)
+                rel = os.path.relpath(path, root)
+                try:
+                    st = os.stat(path)
+                except OSError as ex:
+                    problems.append("%s 无法读取: %s" % (rel, ex))
+                    continue
+                files += 1
+                if not stat.S_ISREG(st.st_mode):
+                    problems.append("%s 不是常规文件" % rel)
+                    continue
+                if st.st_size <= 0:
+                    problems.append("%s 大小为 0" % rel)
+                    continue
+                if not mp4_file_ok(path):
+                    problems.append("%s 缺少 moov 索引 (播放会空白)" % rel)
+                if st.st_nlink > 1:
+                    shared += 1
+                names.setdefault(name, set()).add((st.st_dev, st.st_ino))
+    for name, owners in sorted(names.items()):
+        if len(owners) > 1:
+            print("· 同名片段未复用硬链接: %s (%d 份, 仅多占空间)" % (name, len(owners)))
+    for message in problems:
+        print("! " + message)
+    print("体检完成: %d 个片段, %d 个硬链接, %d 处问题" % (files, shared, len(problems)))
+    return len(problems)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dump", action="store_true")
+    ap.add_argument("--check-links", action="store_true", help="体检归档片段与硬链接, 不写文件")
     ap.add_argument("--once", action="store_true")
     ap.add_argument("--interval", type=int, default=INTERVAL)
     args = ap.parse_args()
     if args.interval < 1:
         ap.error("--interval must be at least 1 second")
+
+    if args.check_links:
+        return 1 if check_links() else 0
 
     if not os.path.exists(IMG):
         log("镜像不存在: %s" % IMG)
