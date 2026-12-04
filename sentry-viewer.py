@@ -542,7 +542,7 @@ SOCK_TIMEOUT = 30               # 单连接读写超时秒数, 防慢连接长�
 # 升级方式: 从 GitHub 仓库拉 version.json (清单) 比对版本号, 再下 sentry-viewer.py 覆盖本机文件并重启。
 # 国内直连 raw.githubusercontent 与 fastly/testingcf.jsdelivr 会被 RST 或 TLS 干扰 (实测 1 秒内断开),
 # 下面这几个是逐个实测能通的 (数字为实测耗时); 全部并发竞速, 任一可用即可, 抖动时互相补位。
-APP_VERSION = "2026.12.03.037"
+APP_VERSION = "2026.12.03.038"
 VIEWER_BUILD = APP_VERSION
 OTA_REPOS = ["jiaoting/tesla-sentry-f50"]   # 仅保留作者仓库, 分支仍可选择
 OTA_DEFAULT_REPO = OTA_REPOS[0]
@@ -6603,7 +6603,7 @@ def thumb_file(fp, ss_t=1.0):
 # ---------- 在线清晰度: 按需转码 + eMMC 缓存 (设备端单任务串行, 防止重转码打崩内核) ----------
 # 源 1280x960 (4:3); 用固定目标码率: 公网 5G 上行只有 ~120KB/s, CRF 模式码率不可控会传不完
 # 8 核 T760 实测: -threads 8 + superfast 比 2 线程快一倍 (20s->10s/分钟片段), 内存峰值充足 (720p 后仍余 ~980MB)
-RES_SCALE = {"360p": (480, 360, 350), "480p": (640, 480, 800), "720p": (960, 720, 1300)}  # 宽,高,kbps
+RES_SCALE = {"360p": (480, 360, 240), "480p": (640, 480, 800), "720p": (960, 720, 1300)}  # 宽,高,kbps
 # F50 转码保持单任务、默认 4 线程，与正常温控档一致，避免持续满载把设备推入过热。
 # 内存或散热紧张时可通过 TSF_TR_THREADS 进一步降低。
 TR_THREADS = max(1, min(8, int(os.environ.get("TSF_TR_THREADS", "4"))))
@@ -6611,7 +6611,7 @@ TR_THREADS = max(1, min(8, int(os.environ.get("TSF_TR_THREADS", "4"))))
 # 尽快把缓冲追到 6 倍速；温控降档、过热时仍按原档位收缩到 3/2/1 核。可用 TSF_PART_THREADS 调整。
 PART_THREADS = max(1, min(8, int(os.environ.get("TSF_PART_THREADS", "6"))))
 # 编码参数版本号: 参与缓存 key。改码率/帧率等参数时 +1, 旧缓存自动失效重新生成。
-RES_ENC_VER = "6"   # v6: 实时播放码率下调(360/800/1300)、导出合成 CRF 14 提高清晰度
+RES_ENC_VER = "7"   # v7: 360p 降为 240kbps/15fps (6 宫格实时性), 导出合成 CRF 14
 RES_DIR = TRANSCODE_DIR  # 转码缓存放在归档区内(数据卡), 删归档视频时对应缓存会自动清理
 try:
     os.makedirs(RES_DIR, exist_ok=True)
@@ -13213,6 +13213,9 @@ def _encode_preview_parts(fp, quality, prefix, index, duration, transport, ahead
             break
     length = duration - index * seconds if index + count == end else count * seconds
     width, height, bitrate = RES_SCALE[quality]
+    # 360p 用于 6 宫格全览, 15fps 编码量比 24fps 少约 37%, 让多路转码跟得上实时播放;
+    # 单路/4 路仍为 24fps。
+    pfps = 15 if quality == "360p" else 24
     level = "3.1" if quality == "720p" else "3.0"
     scale = "scale=%d:%d" % (width, height)
     if fast_hd:
@@ -13226,15 +13229,15 @@ def _encode_preview_parts(fp, quality, prefix, index, duration, transport, ahead
                 "-profile:v", "main", "-level", level, "-threads:v", str(enc_cores),
                 "-b:v", "%dk" % bitrate, "-maxrate", "%dk" % (bitrate * 3 // 2),
                 "-bufsize", "%dk" % (bitrate * 3 // 2),
-                "-g", str(24 * seconds), "-sc_threshold", "0",
+                "-g", str(pfps * seconds), "-sc_threshold", "0",
                 "-force_key_frames", "expr:gte(t,n_forced*%d)" % seconds]
     cmd = ["sh", "-c", 'echo 300 > /proc/self/oom_score_adj 2>/dev/null; exec "$0" "$@"',
            FFMPEG_BIN, "-nostdin", "-loglevel", "error", "-progress", progress_path, "-nostats",
            "-ss", str(index * seconds), "-threads", str(enc_cores), "-i", fp,
-           "-frames:v", str(max(1, math.ceil(length * 24 - .0001))), "-map", "0:v:0", "-an", "-filter_threads", "1",
-           "-vf", "setpts=PTS-STARTPTS,fps=24:start_time=0," + scale + ",tpad=stop_mode=clone:stop_duration=0.1",
+           "-frames:v", str(max(1, math.ceil(length * pfps - .0001))), "-map", "0:v:0", "-an", "-filter_threads", "1",
+           "-vf", "setpts=PTS-STARTPTS,fps=%d:start_time=0," % pfps + scale + ",tpad=stop_mode=clone:stop_duration=0.1",
            *enc_args, *enc_tail,
-           "-f", "segment", "-segment_time_delta", "0.020833", "-segment_start_number", str(index)]
+           "-f", "segment", "-segment_time_delta", "%.6f" % (1.0 / (pfps * 2)), "-segment_start_number", str(index)]
     cmd += ["-x264-params", "aq-mode=3"]
     if count > 1:
         cmd += ["-segment_times", ",".join(str(i * seconds) for i in range(1, count))]
