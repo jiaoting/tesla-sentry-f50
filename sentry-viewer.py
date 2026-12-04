@@ -542,7 +542,7 @@ SOCK_TIMEOUT = 30               # 单连接读写超时秒数, 防慢连接长�
 # 升级方式: 从 GitHub 仓库拉 version.json (清单) 比对版本号, 再下 sentry-viewer.py 覆盖本机文件并重启。
 # 国内直连 raw.githubusercontent 与 fastly/testingcf.jsdelivr 会被 RST 或 TLS 干扰 (实测 1 秒内断开),
 # 下面这几个是逐个实测能通的 (数字为实测耗时); 全部并发竞速, 任一可用即可, 抖动时互相补位。
-APP_VERSION = "2026.12.03.044"
+APP_VERSION = "2026.12.03.045"
 VIEWER_BUILD = APP_VERSION
 OTA_REPOS = ["jiaoting/tesla-sentry-f50"]   # 仅保留作者仓库, 分支仍可选择
 OTA_DEFAULT_REPO = OTA_REPOS[0]
@@ -3937,6 +3937,26 @@ def list_events(category=None, event=None, durations=False, trips=False):
             events = summaries
         out[cat] = events
     return out
+
+
+# 事件列表短缓存: 首屏打开 + 多端同时刷新会重复扫目录/读 event.json/解析 MP4 头,
+# 2 秒内直接复用同一次结果 (新录像最多延迟 2 秒出现, 对列表无感)。
+_EVENTS_CACHE = {}
+_EVENTS_CACHE_LOCK = threading.Lock()
+
+
+def list_events_cached(category=None, event=None, durations=False, trips=False, ttl=2.0):
+    key = (category, event, bool(durations), bool(trips))
+    now = time.time()
+    with _EVENTS_CACHE_LOCK:
+        hit = _EVENTS_CACHE.get(key)
+        if hit and now - hit[0] < ttl:
+            return hit[1]
+        out = list_events(category, event, durations, trips)
+        if len(_EVENTS_CACHE) > 16:
+            _EVENTS_CACHE.clear()
+        _EVENTS_CACHE[key] = (time.time(), out)
+        return out
 
 
 def recording_gap(before, after, interval, duration):
@@ -15325,7 +15345,13 @@ _INDEX_CACHE = {}
 
 
 class Handler(BaseHTTPRequestHandler):
-    timeout = SOCK_TIMEOUT   # 慢连接/半包请求超时断开, 避免长期占用线程
+    # 单连接读写超时: 慢连接/半包请求超时断开, 避免长期占用线程。
+    # 启用 keep-alive 后, 空闲连接也会占一个线程槽, 20 秒回收比 30 秒更稳。
+    timeout = min(SOCK_TIMEOUT, 20)
+    # HTTP/1.1 才能复用连接: 首屏要发几十个缩略图/媒体分片请求, 1.0 每条都新建 TCP,
+    # 手机弱网下光握手就要多花几百毫秒。所有响应都已带 Content-Length,
+    # 流式下载/SSE 会显式 Connection: close。
+    protocol_version = "HTTP/1.1"
 
     def log_message(self, fmt, *args):
         pass
@@ -15526,7 +15552,8 @@ class Handler(BaseHTTPRequestHandler):
             body = gz
             use_gz = True
         elif want_gz and len(body) >= _GZIP_MIN and _gzipable(ctype):
-            body = gzip.compress(body)
+            # 动态响应用 6 级: 与 9 级体积只差几个百分点, CPU 时间约为一半 (弱机更划算)
+            body = gzip.compress(body, 6)
             use_gz = True
         self.send_response(code)
         self.send_header("Content-Type", ctype)
@@ -16045,7 +16072,7 @@ class Handler(BaseHTTPRequestHandler):
                     payload["hint"] = info["hint"]
                 self._json(payload)
         elif path == "/api/events":
-            self._json(list_events(trips=True))
+            self._json(list_events_cached(trips=True))
         elif path == "/api/live/ready":
             self._serve_live_ready()
         elif path == "/api/live/status":
@@ -16449,16 +16476,40 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "image/png" if out.endswith(".png") else "image/jpeg")
         self.send_header("Content-Length", str(len(data)))
-        self.send_header("Cache-Control", "max-age=604800")
+        # 缓存 key 由 路径+大小+mtime+时间点 决定, 同一 URL 内容不再变, 可长期强缓存
+        self.send_header("Cache-Control", "public, max-age=604800, immutable")
         self.end_headers()
         try:
             self.wfile.write(data)
         except (BrokenPipeError, ConnectionResetError):
             pass
 
+    def _same_site_write(self):
+        """写操作同源校验: 跨站表单/脚本一律拒绝, 防 CSRF。"""
+        if (self.headers.get("Sec-Fetch-Site") or "").strip().lower() == "cross-site":
+            return False
+        origin = (self.headers.get("Origin") or "").strip()
+        if origin and origin.lower() != "null":
+            try:
+                netloc = urllib.parse.urlsplit(origin).netloc
+            except ValueError:
+                return False
+            # 反向代理常改写 Host, 优先用 X-Forwarded-Host 与浏览器 Origin 对齐
+            host = (self.headers.get("X-Forwarded-Host")
+                    or self.headers.get("Host") or "").strip()
+            if netloc != host.split(",")[0].strip():
+                return False
+        return True
+
     def do_POST(self):
         _note_request_base(self)
+        # 写请求不做 keep-alive: 早退(鉴权/同源校验失败)时可能没读完请求体,
+        # 复用连接会让剩余字节被当成下一个请求; 直接关闭最稳, POST 本身也不多。
+        self.close_connection = True
         p = urllib.parse.unquote(urllib.parse.urlsplit(self.path).path)
+        if not self._same_site_write():
+            self._json(dict(ok=False, msg='请求来源校验失败'), 403)
+            return
         if p == "/login" and AUTH_ON:
             self._do_login()
             return
@@ -17285,6 +17336,10 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404, b"not found")
 
     def do_DELETE(self):
+        self.close_connection = True   # 同理: 写请求不复用连接
+        if not self._same_site_write():
+            self._json({"ok": False, "msg": "请求来源校验失败"}, 403)
+            return
         if not self._gate():
             return
         path = urllib.parse.unquote(self.path)
