@@ -14330,7 +14330,9 @@ def live_demand(body):
         name = playback_archive_name(path)
         if not name:
             return None
-        fp = safe_archive_path(name)
+        # 归档优先，镜像直读兜底：多路/全览的可见片段同样进入预读队列，
+        # 不再因为片段只在车机镜像里就跳过预转，切路时仍能秒开。
+        fp = resolve_playback_target(path)
         if not fp or qv == 'orig':
             continue
         keys.append((fp, qv))
