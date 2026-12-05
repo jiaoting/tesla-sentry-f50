@@ -542,7 +542,7 @@ SOCK_TIMEOUT = 30               # 单连接读写超时秒数, 防慢连接长�
 # 升级方式: 从 GitHub 仓库拉 version.json (清单) 比对版本号, 再下 sentry-viewer.py 覆盖本机文件并重启。
 # 国内直连 raw.githubusercontent 与 fastly/testingcf.jsdelivr 会被 RST 或 TLS 干扰 (实测 1 秒内断开),
 # 下面这几个是逐个实测能通的 (数字为实测耗时); 全部并发竞速, 任一可用即可, 抖动时互相补位。
-APP_VERSION = "2026.12.05.004"
+APP_VERSION = "2026.12.05.005"
 VIEWER_BUILD = APP_VERSION
 OTA_REPOS = ["jiaoting/tesla-sentry-f50"]   # 仅保留作者仓库, 分支仍可选择
 OTA_DEFAULT_REPO = OTA_REPOS[0]
@@ -10194,7 +10194,9 @@ class DriveArchive:
         records = {seed: self.records[seed]} if seed else {}
         if seed:
             previous = records[seed]["end"]
-        used = _dir_size(retained)
+        used = _dir_size_cached(retained)
+        if used is None:                 # 目录里还有 .part, 退回完整遍历
+            used = _dir_size(retained)
         changed = False
         full = False
         for name in names:
@@ -10369,17 +10371,8 @@ def roll_recent_size():
                 continue
         except OSError:
             continue
-        partial = False
-        sz = 0
-        for root, _, files in os.walk(p):
-            for f in files:
-                if f.endswith(".part"):
-                    partial = True
-                try:
-                    sz += os.stat(os.path.join(root, f)).st_size
-                except OSError:
-                    pass
-        if not partial:
+        sz = _dir_size_cached(p)
+        if sz is not None:
             evs.append((dt, e, p, sz))
     evs.sort(key=lambda x: x[0])
     total = sum(x[3] for x in evs)
@@ -10422,6 +10415,35 @@ def _dir_size(p, deduplicate=False):
     return sz
 
 
+_DIR_SIZE_CACHE = {}
+
+
+def _dir_size_cached(p):
+    """目录大小 (按目录 mtime 缓存)。归档里的片段目录写完后不再变化, 每轮清理
+    不必重复遍历几十 GB; 目录内新增/删除文件会更新 mtime, 缓存自动失效。
+    发现 .part 时返回 None, 表示该目录还在写入, 调用方应跳过。"""
+    try:
+        mt = os.stat(p).st_mtime_ns
+    except OSError:
+        return 0
+    hit = _DIR_SIZE_CACHE.get(p)
+    if hit is not None and hit[0] == mt:
+        return hit[1]
+    sz = 0
+    for root, _, files in os.walk(p):
+        for f in files:
+            if f.endswith(".part"):
+                return None
+            try:
+                sz += os.stat(os.path.join(root, f)).st_size
+            except OSError:
+                pass
+    if len(_DIR_SIZE_CACHE) > 4096:
+        _DIR_SIZE_CACHE.clear()
+    _DIR_SIZE_CACHE[p] = (mt, sz)
+    return sz
+
+
 def _tombstone(cat, ev):
     """记录已清理的事件, 同步端读到就跳过, 防止 删除→重抄 死循环"""
     try:
@@ -10449,17 +10471,8 @@ def _category_events(base, skip_recent_seconds=3600):
                 continue
         except OSError:
             continue
-        partial = False
-        sz = 0
-        for root, _, files in os.walk(p):
-            for f in files:
-                if f.endswith(".part"):
-                    partial = True
-                try:
-                    sz += os.stat(os.path.join(root, f)).st_size
-                except OSError:
-                    pass
-        if not partial:
+        sz = _dir_size_cached(p)
+        if sz is not None:
             rows.append((dt, e, p, sz))
     rows.sort(key=lambda x: x[0])
     return rows
@@ -10609,6 +10622,9 @@ def _archive_unique_bytes():
     return total
 
 
+_TOTAL_ROLL = {"t": 0.0}
+
+
 def roll_archive_total(recent_ready=True):
     """归档区总上限: 超限或空闲低于目标时, 跨「实时滚动 / 驾驶记录 / 哨兵 / 手动保存」
     按事件或整段行程从最旧开始淘汰。ARCHIVE_TOTAL_GB=0 表示不设总量上限。
@@ -10616,6 +10632,10 @@ def roll_archive_total(recent_ready=True):
     硬链接共享同一个 inode: 只有最后一个持有者被删除时才真正释放空间,
     这里按持有者计数精确扣减, 既不会把同一段视频重复计算, 也不会提前停止清理。
     """
+    now = time.time()
+    if free_mb(ARCHIVE) >= FREE_TARGET_MB and now - _TOTAL_ROLL["t"] < 600:
+        return 0        # 空间充足时最多 10 分钟核一次总量, 不必每分钟全量遍历归档
+    _TOTAL_ROLL["t"] = now
     budget = ARCHIVE_TOTAL_GB * (1 << 30) if ARCHIVE_TOTAL_GB > 0 else float("inf")
     if ARCHIVE_TOTAL_GB <= 0 and free_mb(ARCHIVE) >= FREE_TARGET_MB:
         return 0        # 无上限且空间够: 不必每轮都扫整个归档
@@ -10897,6 +10917,33 @@ def dedupe_archive_clips(force=False):
     return merged, freed
 
 
+_GUARD_STATE = {"sig": None, "t": 0.0}
+
+
+def _guard_signature():
+    """归档内容签名: 各分类事件数 + 最新事件名 + 目录 mtime。
+    没有新片段时清理判断的结果不会变, 不必每分钟重扫整个归档。"""
+    parts = []
+    for cat in ("RecentClips", "DriveClips", "SentryClips", "SavedClips"):
+        base = os.path.join(ARCHIVE, cat)
+        try:
+            names = [n for n in os.listdir(base) if _ev_dt(n)]
+        except OSError:
+            parts.append((cat, 0, "", 0))
+            continue
+        if not names:
+            parts.append((cat, 0, "", 0))
+            continue
+        newest = max(names)
+        try:
+            mt = os.stat(os.path.join(base, newest)).st_mtime_ns
+        except OSError:
+            mt = 0
+        parts.append((cat, len(names), newest, mt))
+    return (tuple(parts), ARCHIVE_TOTAL_GB, RECENT_MAX_GB, RECENT_ROLL_MIN, DRIVE_MAX_GB,
+            SENTRY_MAX_GB, SAVED_MAX_GB, SENTRY_MAX_EVENTS, SAVED_MAX_EVENTS)
+
+
 def disk_guard_cycle(drive):
     # 外置卡未挂载时不做归档清理/迁移: 归档目录此刻是系统盘上的空壳, 清理毫无意义
     if not card_data_ready():
@@ -10905,6 +10952,16 @@ def disk_guard_cycle(drive):
         if storage_busy() or os.environ.get('TSF_ARCHIVE_MAINTENANCE') == '1':
             return
         refresh_storage_settings()
+        try:   # 车机U盘幽灵占用回收 (位图自愈, 空闲窗口内才动手)
+            reclaim_ghost_allocations()
+        except Exception:
+            pass
+        sig = _guard_signature()
+        _now = time.time()
+        if (_GUARD_STATE["sig"] == sig and free_mb(ARCHIVE) >= FREE_TARGET_MB
+                and _now - _GUARD_STATE["t"] < 600):
+            return        # 归档没有新内容且空间充足: 本轮结论与上次相同, 不必重扫
+        _GUARD_STATE.update(sig=sig, t=_now)
         recent_ready = False
         try:
             drive.review()
@@ -10925,10 +10982,6 @@ def disk_guard_cycle(drive):
             pass
         try:   # 所有录像分类合计的总量上限与空间兜底
             roll_archive_total(recent_ready)
-        except Exception:
-            pass
-        try:   # 车机U盘幽灵占用回收 (位图自愈, 空闲窗口内才动手)
-            reclaim_ghost_allocations()
         except Exception:
             pass
         try:   # 归档视频被删后, 对应的转码缓存也清掉 (节流每小时一次)
