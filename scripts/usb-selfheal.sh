@@ -26,6 +26,36 @@ GADGET_SH="$TSF_DIR/tesla-gadget.sh"
 exec 9>"$LOCK" 2>/dev/null || exit 0
 flock -n 9 || exit 0
 
+remount_card_if_needed() {
+    # 外置 TF 卡比开机流程晚就绪时（tsf-mount 60 秒超时进入无卡待机），
+    # 这里定时识别同一 UUID 的 ext4 数据卡并补挂，再拉起 tesla-live。
+    [ "${TSF_STORAGE_MODE:-card}" = "internal" ] && return 0
+    [ -n "${TSF_CARD_UUID:-}" ] && [ -n "${TSF_CARD_MNT:-}" ] || return 0
+    awk -v m="$TSF_CARD_MNT" '$2 == m {found=1} END {exit !found}' /proc/mounts && return 0
+    tsf_dev=""
+    if [ -b /dev/mmcblk1p1 ] && [ "$(blkid -o value -s UUID /dev/mmcblk1p1 2>/dev/null)" = "$TSF_CARD_UUID" ]; then
+        tsf_dev=/dev/mmcblk1p1
+    else
+        tsf_dev=$(blkid -U "$TSF_CARD_UUID" 2>/dev/null)
+    fi
+    [ -n "$tsf_dev" ] && [ -b "$tsf_dev" ] || return 1
+    [ "$(blkid -o value -s TYPE "$tsf_dev" 2>/dev/null)" = "ext4" ] || return 1
+    mkdir -p "$TSF_CARD_MNT" 2>/dev/null || return 1
+    if mount -t ext4 -o noatime "$tsf_dev" "$TSF_CARD_MNT" 2>/dev/null ||
+       mount -t ext4 "$tsf_dev" "$TSF_CARD_MNT" 2>/dev/null; then
+        mkdir -p "$(dirname "$LOG")" 2>/dev/null || true
+        echo "[$(date +%Y-%m-%d\ %H:%M:%S)] selfheal: remounted TF card $tsf_dev -> $TSF_CARD_MNT" >> "$LOG"
+        if [ -x /etc/init.d/tesla-live ]; then
+            /etc/init.d/tesla-live running >/dev/null 2>&1 ||
+                setsid /etc/init.d/tesla-live start </dev/null >/dev/null 2>&1 9>&- &
+        fi
+        return 0
+    fi
+    return 1
+}
+
+remount_card_if_needed >/dev/null 2>&1 || true
+
 find_gadget() {
     if [ -n "$TSF_GADGET" ] && [ -d "$TSF_GADGET" ]; then echo "$TSF_GADGET"; return 0; fi
     for d in /sys/kernel/config/usb_gadget/*/; do
