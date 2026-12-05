@@ -1419,13 +1419,7 @@ class Installer:
                                                    dir=self.path(self.args.data_mount)))
                 stages.append(data_stage)
                 os.chmod(data_stage, 0o755)
-            if self.runtime:
-                for name, info in self.runtime_files().items():
-                    target = app_stage / 'runtime' / name
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copyfile(self.runtime / name, target)
-                    os.chmod(target, info['mode'])
-                shutil.copyfile(self.runtime / 'manifest.json', app_stage / 'runtime/manifest.json')
+            self.install_runtime(app_stage)
             for dest, src in self.payload().items():
                 if dest.startswith(APP + '/'):
                     target = app_stage / PurePosixPath(dest).relative_to(APP)
@@ -1444,10 +1438,12 @@ class Installer:
             run([self.python(), '-B', str(app_stage / 'sentry-viewer.py'), '--ota-check'], env=env)
             write(app_stage / MARKER, json.dumps({'files': self.source_hashes(),
                   'options': self.options_record()}, indent=2) + '\n')
+            self._fsync_tree(app_stage)
             if data_stage is not None:
                 data_stage.rename(self.path(self.data_home))
                 created.append(self.path(self.data_home))
             app_stage.rename(self.path(APP))
+            self._fsync_dir(app_stage.parent)
             created.append(self.path(APP))
             self.install_apk_key()
             # Exclusive creates protect against unexpected files appearing after preflight.
@@ -1508,6 +1504,64 @@ class Installer:
         print('请打开 http://<F50-IP>:%s → 设置 → 存储分配，按向导设置并创建车机 U 盘。' % self.args.port)
         print('启动命令：/etc/init.d/tsf-mount start；网页端口：%s' % self.args.port)
         return True
+
+    @staticmethod
+    def _fsync_dir(path):
+        """目录项也落盘；断电重启后 rename 出来的文件才不会变成 0 字节。"""
+        try:
+            fd = os.open(path, os.O_RDONLY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+        except OSError:
+            pass
+
+    def _fsync_tree(self, root):
+        for base, _dirs, _files in os.walk(root):
+            self._fsync_dir(base)
+
+    def copy_durable(self, source, target, mode, size=None, sha256=None):
+        """复制随包运行库并 fsync，再按 manifest 校验大小/哈希。
+
+        不能直接用 shutil.copyfile：它不保证数据落盘，安装后立刻断电/重启时，
+        Python 标准库会留下大量 0 字节文件，表现为服务反复 respawn 但网页打不开。
+        """
+        target.parent.mkdir(parents=True, exist_ok=True)
+        temporary = target.with_name('.' + target.name + '.tsf-copy-' + secrets.token_hex(4))
+        digest = hashlib.sha256()
+        try:
+            with source.open('rb') as src, temporary.open('xb') as out:
+                while True:
+                    chunk = src.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    out.write(chunk)
+                    digest.update(chunk)
+                out.flush()
+                os.fsync(out.fileno())
+            if size is not None and temporary.stat().st_size != size:
+                raise InstallError('离线运行库复制不完整：%s' % source.name)
+            if sha256 is not None and digest.hexdigest() != sha256:
+                raise InstallError('离线运行库复制校验失败：%s' % source.name)
+            os.chmod(temporary, mode)
+            temporary.replace(target)
+            self._fsync_dir(target.parent)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+    def install_runtime(self, dest_root):
+        if not self.runtime:
+            return
+        runtime_dir = dest_root / 'runtime'
+        for name, info in self.runtime_files().items():
+            self.copy_durable(self.runtime / name, runtime_dir / name,
+                              info['mode'], info['size'], info['sha256'])
+        manifest = self.runtime / 'manifest.json'
+        raw = manifest.read_bytes()
+        self.copy_durable(manifest, runtime_dir / 'manifest.json', 0o644,
+                          len(raw), hashlib.sha256(raw).hexdigest())
+        self._fsync_tree(runtime_dir)
 
     @staticmethod
     def _replace_file(path, content, mode=0o644):
@@ -1582,12 +1636,7 @@ class Installer:
             (staging / 'cache').mkdir(exist_ok=True)
             os.chmod(staging, 0o755)
             if self.runtime:
-                for name, info in self.runtime_files().items():
-                    target = staging / 'runtime' / name
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copyfile(self.runtime / name, target)
-                    os.chmod(target, info['mode'])
-                shutil.copyfile(self.runtime / 'manifest.json', staging / 'runtime/manifest.json')
+                self.install_runtime(staging)
             else:
                 # 从 GitHub 源码包升级时没有 runtime/: 保留设备上已有的离线运行库,
                 # 否则 Python/ffmpeg 会被一起删掉, 升级后服务起不来。
@@ -1612,9 +1661,9 @@ class Installer:
                 (staging / 'settings.json').write_text('{"auto_update": false}\n',
                                                        encoding='utf-8', newline='\n')
                 os.chmod(staging / 'settings.json', 0o600)
-            (staging / MARKER).write_text(json.dumps({'files': self.source_hashes(),
-                                                      'options': self.options_record()}, indent=2) + '\n',
-                                          encoding='utf-8', newline='\n')
+            write(staging / MARKER, json.dumps({'files': self.source_hashes(),
+                  'options': self.options_record()}, indent=2) + '\n')
+            self._fsync_tree(staging)
             env = os.environ.copy()
             env.update(TSF_ARCHIVE=archive,
                        TSF_AUTH_FILE=str(staging / 'auth.conf'),
@@ -1624,6 +1673,7 @@ class Installer:
                 app.rename(backup)
             try:
                 staging.rename(app)
+                self._fsync_dir(app.parent)
             except BaseException:
                 if app_ok and backup.exists():
                     backup.rename(app)
