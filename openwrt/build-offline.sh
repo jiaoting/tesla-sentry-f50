@@ -151,7 +151,7 @@ cp "$ffdir/ffprobe" "$runtime/bin/ffprobe"
 cp -L /lib/ld-musl-aarch64.so.1 "$runtime/lib/ld-musl-aarch64.so.1"
 cp /bin/busybox "$runtime/bin/busybox"
 cp -L "$(command -v flock)" "$runtime/bin/flock"
-cp -L "$(command -v losetup)" "$runtime/bin/losetup"
+cp -L "$(command -v losetup)" "$runtime/bin/losetup.real"
 cp -L "$(command -v blkid)" "$runtime/bin/blkid.real"
 cp -L "$(command -v mke2fs)" "$runtime/bin/mkfs.ext4.real"
 cp /etc/mke2fs.conf "$runtime/etc/mke2fs.conf"
@@ -168,7 +168,7 @@ for lib in libblkid.so.1 libeconf.so.0 libuuid.so.1 libext2fs.so.2 libcom_err.so
 done
 
 # 逐个核对磁盘工具的动态依赖，防止漏拷只有构建机才有的库。
-for tool in losetup blkid.real mkfs.ext4.real flock; do
+for tool in losetup.real blkid.real mkfs.ext4.real flock; do
     [ -x "$runtime/bin/$tool" ] || continue
     deps=$(ldd "$runtime/bin/$tool" 2>/dev/null || true)
     for lib in $(printf '%s\n' "$deps" | awk '$2 == "=>" && $3 ~ /^\// { print $1 }'); do
@@ -187,6 +187,12 @@ dir=\$(CDPATH= cd -- "\$(dirname -- "\$0")" && pwd)
 exec "\$dir/busybox" $applet "\$@"
 EOF
 done
+
+cat > "$runtime/bin/losetup" <<'EOF'
+#!/bin/sh
+dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+LD_LIBRARY_PATH="$dir/../lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" exec "$dir/losetup.real" "$@"
+EOF
 
 cat > "$runtime/bin/blkid" <<'EOF'
 #!/bin/sh

@@ -300,7 +300,7 @@
 - `openwrt/build-apk.sh` 要求 `APK_SIGN_KEY` 私钥，缺省直接失败；仅在本地调试时可设 `APK_ALLOW_UNSIGNED=1`。
 - GitHub Actions 从 Secret `APK_SIGN_KEY` 读取私钥并挂载进构建容器；缺失时 release job 失败，避免再次发布未签名包。
 - 发布资产调整为「已签名 apk + 自解压离线安装器 `.run`」，不再发布 zip；`.run` 直接执行 `sudo sh ...run`。
-- 修复离线 `.run` 在 OpenWrt 上执行 `losetup` 报 `scols_*: symbol not found`：运行库补入 `libsmartcols.so.1`，构建阶段按 `ldd` 校验磁盘工具依赖。
+- 修复离线 `.run` 在 OpenWrt 上执行 `losetup` 报 `scols_*: symbol not found`：运行库补入 `libsmartcols.so.1`，并新增 `losetup` 包装器，强制优先加载包内库，避免命中系统旧版 `libsmartcols`；构建阶段按 `ldd` 校验磁盘工具依赖。
 - 离线 `.run` 携带 `apk-key.pem`，`scripts/install.py` 在全新安装和升级时写入 `/etc/apk/keys/tesla-sentry-f50.pem`。
 
 升级注意：

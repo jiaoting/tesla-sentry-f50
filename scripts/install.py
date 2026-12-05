@@ -225,7 +225,7 @@ class Installer:
         child = run([self.python(), '-c', 'import sys; print(sys.executable)'], timeout=30).strip()
         if os.path.realpath(child) != expected:
             raise InstallError('离线 Python 子进程无法通过自带加载器重启')
-        for name in ('blkid', 'flock'):
+        for name in ('blkid', 'flock', 'losetup'):
             run([str(self.runtime / 'bin' / name), '--version'], timeout=30)
         with tempfile.TemporaryDirectory(prefix='tsf-check-') as directory:
             folder = Path(directory)
