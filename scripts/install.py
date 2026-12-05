@@ -713,6 +713,10 @@ class Installer:
 
     def package_install(self):
         """按固件版本选择 apk/opkg 安装 ffmpeg 与完整库; 装不上原样告诉用户。"""
+        # apk 包的 post-install 是在 apk 事务内执行的, 此时再调用 apk 会等待同一把锁。
+        # 依赖由 apk 包声明负责; 这里只报告失败, 让安装继续走静态 FFmpeg 或降级路径。
+        if os.environ.get('TSF_INSTALL_NO_PKG') == '1':
+            raise InstallError('apk 包安装阶段不重复调用包管理器；请确保 apk 依赖已安装 ffmpeg/ffprobe')
         kind, manager, version = self.package_manager()
         if not manager:
             raise InstallError('缺少 ffmpeg/ffprobe，且系统没有 apk/opkg；'

@@ -2,6 +2,9 @@
 *.img
 *.log
 
+# 本地构建产物
+dist/
+
 # Python
 __pycache__/
 *.py[cod]

@@ -101,7 +101,7 @@ sudo ./install.sh check
 
 ## 安装部署
 
-以下命令均在 **F50 的 SSH 终端**中执行，并假设仓库目录为当前目录。安装、服务和存储操作需要 root；已经以 root 登录时可省略示例中的 `sudo`。
+以下命令均在 **F50 的 SSH 终端**中执行；源码安装部分假设仓库目录为当前目录。安装、服务和存储操作需要 root；已经以 root 登录时可省略示例中的 `sudo`。
 
 ### 1. 获取代码并预检
 
@@ -113,7 +113,21 @@ sudo ./install.sh check
 
 `check` 只检查硬件、Python、USB Gadget、exFAT、存储和 FFmpeg 能力，不修改系统。
 
-### 2. 安装
+### 2. apk 一键安装（OpenWrt 25.12+）
+
+OpenWrt 25.12 起使用 apk。每个版本的 GitHub Release 提供一个 zip，zip 内只有 apk 安装包和 `install.sh`：
+
+```sh
+unzip tesla-sentry-f50-*.zip -d tesla-sentry-f50
+cd tesla-sentry-f50
+sudo sh install.sh
+```
+
+`install.sh` 会用 `apk add --allow-untrusted` 安装同目录的 apk；apk 的 post-install 钩子再调用仓库原有的 `install.sh`，完成程序落盘、`/etc/tesla-sentry.conf` 配置、procd 服务注册并启动服务。安装逻辑与源码安装一致，不会自动格式化或挂载未准备的数据卡；需要 `--init-card` 时请使用下面的源码安装方式。
+
+apk 的运行时文件位于 `/usr/share/tesla-sentry`，安装器仍把程序放到 `/opt/tesla-sentry`。
+
+### 3. 源码安装
 
 ```sh
 # 预检 + 安装 + 启动服务；不带子命令时等同于 install
@@ -162,7 +176,7 @@ python3 scripts/install.py --help
 - 同步服务：`/etc/init.d/tesla-live`
 - 开机存储与应用协调：`/etc/init.d/tsf-mount`
 
-### 3. 安装参数总表
+### 4. 安装参数总表
 
 | 参数 | 作用 |
 |---|---|
@@ -185,14 +199,14 @@ python3 scripts/install.py --help
 
 > `update` 会切换到目标分支并在工作区执行快进合并；仓库有未提交改动或已经分叉时会报错停止，不会覆盖本地代码。git 拉取失败/超时（非交互，最多 90 秒）会自动回退为下载仓库压缩包。旧版 `install.sh` 不认识 `update`，可先用 `grep -n UPDATE_MAIN_BRANCH install.sh` 确认。
 
-### 4. 首次使用
+### 5. 首次使用
 
 1. 浏览器打开 `http://<F50-IP>:8080`，账号默认为 `admin`；首次安装为空密码并进入设置流程，请立即设置新密码。
 2. 进入「设置 → 存储分配」，设置虚拟 U 盘容量、归档/驾驶记录配额、缓存和空闲保护，然后创建或调整镜像。
 3. 将 F50 接入车机 USB 数据口，确认车机识别 TeslaCam。若车机要求格式化，确认已备份后允许其完成；同步器会自动识别整盘、MBR 或 GPT 分区偏移。
 4. 等待新片段同步后，在网页查看事件。实时同步的状态与错误会显示在页面和同步日志中。
 
-### 5. 升级、服务与维护命令
+### 6. 升级、服务与维护命令
 
 ```sh
 # 源码升级：进入实际克隆目录后执行
@@ -238,7 +252,7 @@ sh /opt/tesla-sentry/tsf-maintenance.sh audio
 
 `off`、`detach` 和 `exec` 会影响车机对 U 盘的访问。不要在正在录像且不了解影响时手动执行；`exec` 中的命令由调用者负责，执行前先备份。
 
-### 6. 卸载
+### 7. 卸载
 
 ```sh
 # 删除程序、配置和缓存，保留镜像与归档录像
@@ -403,6 +417,21 @@ iOS 原生全屏及元素全屏的系统手势会在放大后平移时退出。�
 ### OTA 检查或升级失败？
 
 确认设备能访问至少一个下载源，查看页面列出的逐源错误和日志。也可以在设备的仓库目录直接用命令行更新：`sudo ./install.sh update`（默认主分支 `F50`，`--branch` 可指定分支；git 仓库增量合并，否则下载压缩包）。卡住时用 `sudo sh -x ./install.sh update` 观察停在哪一步。升级后服务异常时使用 `sudo ./install.sh rollback`；仍无法恢复时按故障排查文档收集日志。
+
+---
+
+## 打包 apk
+
+apk 使用 APKv3 格式，需要 Linux 主机和 apk-tools v3（例如 Alpine 3.23+，提供 `apk mkpkg`）：
+
+```sh
+sudo ./openwrt/build-apk.sh
+```
+
+脚本把运行时源码安装到 `/usr/share/tesla-sentry`，由 post-install 钩子调用原有 `install.sh`；产物在 `dist/`：
+
+- `tesla-sentry-f50-<version>.apk`
+- `tesla-sentry-f50-<version>.zip`：release 附件，只含 apk 和 `install.sh`
 
 ---
 
