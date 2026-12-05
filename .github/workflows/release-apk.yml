@@ -42,7 +42,7 @@ jobs:
             -e APK_SIGN_KEY=/run/apk-signing-key.pem \
             -w /work \
             alpine:3.23 \
-            sh -c 'apk add --no-cache curl ca-certificates blkid e2fsprogs flock losetup xz openssl &&
+            sh -c 'apk add --no-cache curl ca-certificates blkid e2fsprogs flock losetup xz openssl zip &&
                    sh openwrt/build-apk.sh &&
                    sh openwrt/build-offline.sh'
 
@@ -66,6 +66,6 @@ jobs:
           target_commitish: ${{ github.event_name == 'workflow_dispatch' && 'dev' || github.sha }}
           files: |
             dist/tesla-sentry-f50-*.apk
-            dist/tesla-sentry-f50-offline-*.run
+            dist/tesla-sentry-f50-offline-*.zip
           fail_on_unmatched_files: true
           generate_release_notes: true

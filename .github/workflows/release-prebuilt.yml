@@ -45,7 +45,7 @@ jobs:
             -e APK_SIGN_PUBKEY=/work/prebuilt/apk-key.pem \
             -w /work \
             alpine:3.23 \
-            sh -c 'apk add --no-cache curl ca-certificates blkid e2fsprogs flock losetup xz openssl &&
+            sh -c 'apk add --no-cache curl ca-certificates blkid e2fsprogs flock losetup xz openssl zip &&
                    sh openwrt/build-offline.sh'
 
       - name: Remove previous release assets
@@ -68,6 +68,6 @@ jobs:
           target_commitish: ${{ env.RELEASE_COMMIT }}
           files: |
             dist/tesla-sentry-f50-*.apk
-            dist/tesla-sentry-f50-offline-*.run
+            dist/tesla-sentry-f50-offline-*.zip
           fail_on_unmatched_files: true
           generate_release_notes: true

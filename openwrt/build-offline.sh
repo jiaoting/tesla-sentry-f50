@@ -6,6 +6,8 @@
 #   自解压安装器，直接执行：
 #     sudo sh tesla-sentry-f50-offline-<version>.run
 #   安装过程只使用包内 runtime/，不调用 git、apk、opkg 或任何在线下载。
+#   dist/tesla-sentry-f50-offline-<version>.zip
+#   只包含上面这个 .run，作为 Release 的离线安装资产。
 #
 # 需要 Linux aarch64 主机和 apk-tools（Alpine 3.23+）：
 #   sudo ./openwrt/build-offline.sh
@@ -342,5 +344,12 @@ line=$(awk '/^__TSF_PAYLOAD_BELOW__$/ { print NR + 1; exit }' "$run")
 [ -n "$line" ] || die "自解压安装器缺少载荷标记"
 tail -n +"$line" "$run" | tar -tzf - >/dev/null || die "自解压安装器载荷校验失败"
 
+# Release 只上传 zip；zip 内仅包含离线安装器本身。
+command -v zip >/dev/null 2>&1 || die "缺少构建依赖: zip（Alpine: apk add zip）"
+zipfile="$root/dist/tesla-sentry-f50-offline-$version.zip"
+rm -f "$zipfile"
+(cd "$root/dist" && zip -q -X "$zipfile" "$(basename "$run")") || die "打包离线 zip 失败"
+zip -T "$zipfile" >/dev/null || die "离线 zip 校验失败"
+
 echo "==> 完成"
-ls -lh "$run"
+ls -lh "$run" "$zipfile"

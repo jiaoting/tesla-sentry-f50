@@ -1021,12 +1021,146 @@ class Installer:
         temporary.replace(conf)
         print('已更新 %s（备份 %s）' % (CONF, backup))
 
+    def kernel_release(self):
+        try:
+            return self.path('/proc/sys/kernel/osrelease').read_text().strip()
+        except OSError:
+            return platform.release().strip()
+
+    def default_interface(self):
+        """从 /proc/net/route 读取默认路由网卡，用于立即设置 qdisc。"""
+        try:
+            rows = self.path('/proc/net/route').read_text().splitlines()[1:]
+        except OSError:
+            return ''
+        for row in rows:
+            fields = row.split()
+            if len(fields) < 4 or fields[1] != '00000000':
+                continue
+            try:
+                flags = int(fields[3], 16)
+            except ValueError:
+                continue
+            if flags & 0x1:
+                return fields[0]
+        return ''
+
+    def load_kernel_module(self, name, bundled_paths):
+        """先 modprobe，再回退到随包的 .ko；返回空串表示成功，否则返回可读原因。"""
+        detail = ''
+        modprobe = self.tool('modprobe')
+        if modprobe:
+            try:
+                run([modprobe, name], timeout=30)
+                return ''
+            except InstallError as exc:
+                detail = str(exc)
+        else:
+            detail = '未找到 modprobe'
+        insmod = self.tool('insmod')
+        if insmod:
+            for module in bundled_paths:
+                if not module.is_file():
+                    continue
+                try:
+                    run([insmod, str(module)], timeout=30)
+                    return ''
+                except InstallError as exc:
+                    detail = str(exc)
+        return detail
+
+    def enable_bbr(self):
+        """启用 BBR 是增强项：任何异常只提示，绝不影响安装结果。"""
+        try:
+            return self._enable_bbr()
+        except Exception as exc:
+            print('提示：启用 BBR 失败（%s），已跳过；安装继续' % exc, flush=True)
+            return False
+
+    def _enable_bbr(self):
+        release = self.kernel_release()
+        # 优先用安装包自带的 ko，避免依赖 /opt/tesla-sentry 已经就绪。
+        ko_dirs = (self.source / 'vpu-runtime/ko', self.path(APP) / 'vpu-runtime/ko')
+        detail = self.load_kernel_module('tcp_bbr', [d / 'tcp_bbr.ko' for d in ko_dirs])
+        try:
+            controls = self.path('/proc/sys/net/ipv4/tcp_available_congestion_control').read_text().split()
+        except OSError:
+            controls = []
+        if 'bbr' not in controls:
+            print('提示：当前内核 %s 没有可用的 tcp_bbr 模块，已跳过 BBR 启用（不影响安装）%s'
+                  % (release, ('：' + detail) if detail else ''), flush=True)
+            return False
+        # fq 是 BBR 推荐的队列规则；模块或内核不支持时由下面的 tc 提示兜底。
+        self.load_kernel_module('sch_fq', [d / 'sch_fq.ko' for d in ko_dirs])
+
+        try:
+            self.path('/proc/sys/net/ipv4/tcp_congestion_control').write_text('bbr\n')
+        except OSError as exc:
+            print('提示：设置 BBR 拥塞控制失败（%s），已跳过 BBR 启用（不影响安装）' % exc, flush=True)
+            return False
+
+        qdisc_note = ''
+        tc = self.tool('tc')
+        if tc:
+            iface = self.default_interface()
+            if iface:
+                try:
+                    run([tc, 'qdisc', 'replace', 'dev', iface, 'root', 'fq'], timeout=20)
+                    qdisc_note = '已将 %s 的队列规则设为 fq' % iface
+                except InstallError as exc:
+                    qdisc_note = '设置 %s 的 fq 队列失败（%s）' % (iface, exc)
+            else:
+                qdisc_note = '未找到默认路由接口，暂未设置 fq'
+        else:
+            qdisc_note = '未找到 tc，暂未设置 fq'
+
+        try:
+            sysctl_dir = self.path('/etc/sysctl.d')
+            sysctl_dir.mkdir(parents=True, exist_ok=True)
+            self._replace_file(sysctl_dir / '99-tsf-bbr.conf',
+                               '# Tesla Sentry: 启用 BBR 拥塞控制与 fq 队列（安装器写入）\n'
+                               'net.core.default_qdisc = fq\n'
+                               'net.ipv4.tcp_congestion_control = bbr\n', 0o644)
+            # 随包模块不在 /lib/modules 时，开机/重连由 hotplug 先 insmod 再应用参数。
+            hotplug_dir = self.path('/etc/hotplug.d/iface')
+            hotplug_dir.mkdir(parents=True, exist_ok=True)
+            self._replace_file(
+                hotplug_dir / '99-tsf-bbr',
+                '#!/bin/sh\n'
+                '[ "$ACTION" = ifup ] || exit 0\n'
+                'for m in tcp_bbr sch_fq; do\n'
+                '    grep -qw "$m" /proc/modules 2>/dev/null && continue\n'
+                '    [ -f /opt/tesla-sentry/vpu-runtime/ko/$m.ko ] && '
+                'insmod /opt/tesla-sentry/vpu-runtime/ko/$m.ko 2>/dev/null\n'
+                'done\n'
+                'if grep -qw bbr /proc/sys/net/ipv4/tcp_available_congestion_control 2>/dev/null; then\n'
+                '    echo bbr > /proc/sys/net/ipv4/tcp_congestion_control 2>/dev/null\n'
+                '    echo fq > /proc/sys/net/core/default_qdisc 2>/dev/null\n'
+                'fi\n'
+                'case "$INTERFACE" in loopback|"") exit 0 ;; esac\n'
+                'command -v tc >/dev/null 2>&1 && tc qdisc replace dev "$DEVICE" root fq 2>/dev/null\n'
+                'exit 0\n', 0o755)
+        except OSError as exc:
+            print('提示：BBR 持久化配置写入失败（%s）；本次已生效，重启后可能失效' % exc, flush=True)
+            print('BBR 已启用：拥塞控制 bbr；%s' % qdisc_note, flush=True)
+            return True
+
+        print('BBR 已启用：拥塞控制 bbr；%s；配置已写入 /etc/sysctl.d/99-tsf-bbr.conf，重启后自动生效'
+              % qdisc_note, flush=True)
+        return True
+
     def preflight(self):
         self.validate_options()
         if platform.system() != 'Linux' or platform.machine() != 'aarch64':
             raise InstallError('安装目标须为 aarch64 Linux F50')
         if os.geteuid() != 0:
             raise InstallError('请用 root 执行')
+        # 硬件编码依赖 F50 的 5.4 内核与配套 VPU 模块；其他内核直接中止，
+        # 且在加锁/写文件之前失败，不会留下半装状态。
+        release = self.kernel_release()
+        if not re.match(r'^5\.4(?:[.\-]|$)', release):
+            raise InstallError('当前内核 %s 不是 5.4 系列；硬件编码需要 5.4 内核，安装已中止（未改动系统）'
+                               % (release or '未知'))
         if not self.path('/etc/rc.common').is_file() or not self.path('/etc/init.d/cron').is_file():
             raise InstallError('需要 OpenWrt procd 与 cron；本安装器不安装系统固件')
         runtime_files = self.runtime_files()
@@ -1113,7 +1247,12 @@ class Installer:
         package = ffmpeg_package(self.source)
         app_bytes = (sum(info['size'] for info in runtime_files.values()) + 128 * 1024 * 1024
                      + (package['size'] if package else 0))
-        if shutil.disk_usage(self.path('/opt')).free < app_bytes:
+        try:
+            opt_free = shutil.disk_usage(self.path('/opt')).free
+        except OSError:
+            # 部分精简固件没有 /opt；安装时会创建，空间按根文件系统判断。
+            opt_free = shutil.disk_usage(self.path('/')).free
+        if opt_free < app_bytes:
             raise InstallError('/opt 至少需要 %d MiB 空闲空间' % ((app_bytes + (1 << 20) - 1) >> 20))
         gadgets = list(self.path('/sys/kernel/config/usb_gadget').glob('*/configs'))
         if len(gadgets) != 1:
@@ -1233,6 +1372,11 @@ class Installer:
             if state == 'upgrade':
                 self.upgrade_in_place(old_cron, old_cron_mode)
                 return True
+            # 全新设备可能没有 /opt；先建好父目录，再在里面暂存程序。
+            try:
+                self.path('/opt').mkdir(parents=True, exist_ok=True)
+            except OSError as exc:
+                raise InstallError('无法创建 %s 的父目录：%s' % (APP, exc)) from exc
             app_stage = Path(tempfile.mkdtemp(prefix='.tsf-app-', dir=self.path('/opt')))
             stages.append(app_stage)
             os.chmod(app_stage, 0o755)
@@ -1322,6 +1466,7 @@ class Installer:
                 if path.exists():
                     shutil.rmtree(path)
             lock.rmdir()
+        self.enable_bbr()
         print('安装完成。账号 admin；默认密码为空，首次打开网页请按提示设置新密码。')
         print('全新安装未创建车机镜像，也未预设归档区位置。')
         if not self.mount_ready(self.data_mount_row()):
@@ -1509,6 +1654,7 @@ class Installer:
                 print('已重启 %s' % service)
             except InstallError as exc:
                 print('提示：%s 未运行或重启失败（%s），可稍后手动启动' % (service, exc))
+        self.enable_bbr()
 
     def rollback(self):
         """命令行回滚: 恢复最近一次 install 原地升级前的程序目录与配置备份。
