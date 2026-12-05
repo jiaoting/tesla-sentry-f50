@@ -1661,7 +1661,7 @@ class Installer:
                 (staging / 'settings.json').write_text('{"auto_update": false}\n',
                                                        encoding='utf-8', newline='\n')
                 os.chmod(staging / 'settings.json', 0o600)
-            write(staging / MARKER, json.dumps({'files': self.source_hashes(),
+            self._replace_file(staging / MARKER, json.dumps({'files': self.source_hashes(),
                   'options': self.options_record()}, indent=2) + '\n')
             self._fsync_tree(staging)
             env = os.environ.copy()

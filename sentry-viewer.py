@@ -613,7 +613,7 @@ SOCK_TIMEOUT = 30               # 单连接读写超时秒数, 防慢连接长�
 # 国内直连 raw.githubusercontent 与部分 jsDelivr 节点会被 RST 或 TLS 干扰;
 # 下面的顺序是 2026-12-05 在 F50 实机逐源测速后整理的, 失效镜像已剔除。
 # 全部并发竞速, 任一可用即可; 顺序用于同时成功时选优先级更高的源。
-APP_VERSION = "2026.12.05.016"
+APP_VERSION = "2026.12.05.017"
 VIEWER_BUILD = APP_VERSION
 OTA_REPOS = ["jiaoting/tesla-sentry-f50"]   # 仅保留作者仓库, 分支仍可选择
 OTA_DEFAULT_REPO = OTA_REPOS[0]
