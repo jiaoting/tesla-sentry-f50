@@ -1372,6 +1372,7 @@ class Installer:
         conf_backup = None
         cron_changed = False
         swapped = False
+        app.parent.mkdir(parents=True, exist_ok=True)
         staging = Path(tempfile.mkdtemp(prefix='.tsf-upgrade-', dir=app.parent))
         old_conf_text = conf_path.read_text(encoding='utf-8') if conf_path.is_file() else None
         old = self._parse_old_conf(old_conf_text)
@@ -1385,10 +1386,21 @@ class Installer:
         if not self.path(image).is_file():
             # 全新安装尚未在网页里创建镜像; 原地升级继续, 不阻止程序更新
             print('提示：当前还没有车机镜像，升级后可在网页「存储分配」里创建', flush=True)
+        # /opt/tesla-sentry 可能因为上次异常升级、手工清理或失效符号链接而不存在；
+        # 此时仍按升级处理配置与数据，但程序目录从空白重建，不能直接 copytree。
+        app_ok = app.is_dir()
+        if not app_ok:
+            print('提示：%s 不存在或不是有效目录，将重建程序目录（配置与录像保留）' % APP, flush=True)
+            if os.path.lexists(app):
+                try:
+                    app.unlink()
+                except OSError as exc:
+                    raise InstallError('无法清理无效的 %s：%s' % (APP, exc)) from exc
         try:
-            # 以现有目录为底复制(排除可再生的 cache 与 runtime)，保留账号、设置与上传素材
-            shutil.copytree(app, staging, symlinks=True, dirs_exist_ok=True,
-                            ignore=shutil.ignore_patterns('cache', 'runtime', 'vendor'))
+            if app_ok:
+                # 以现有目录为底复制(排除可再生的 cache 与 runtime)，保留账号、设置与上传素材
+                shutil.copytree(app, staging, symlinks=True, dirs_exist_ok=True,
+                                ignore=shutil.ignore_patterns('cache', 'runtime', 'vendor'))
             (staging / 'cache').mkdir(exist_ok=True)
             os.chmod(staging, 0o755)
             if self.runtime:
@@ -1410,8 +1422,14 @@ class Installer:
                     target = staging / PurePosixPath(dest).relative_to(APP)
                     install_payload(src, target)
             if not (staging / 'auth.conf').is_file():
-                # 老用户删除 auth.conf 是主动关闭认证，升级时不能重新打开或强制首次设置。
-                print('提示：未检测到 auth.conf，保留免登录状态；可在网页「账号」中设置密码。')
+                if app_ok:
+                    # 老用户删除 auth.conf 是主动关闭认证，升级时不能重新打开或强制首次设置。
+                    print('提示：未检测到 auth.conf，保留免登录状态；可在网页「账号」中设置密码。')
+                else:
+                    # 程序目录已缺失，账号文件无法保留；重建并强制首次设置密码，避免无认证启动。
+                    write(staging / 'auth.conf',
+                          'user=admin\npass=\nsecret=%s\nttl=2592000\n' % secrets.token_hex(32), 0o600)
+                    print('程序目录缺失，已重建账号配置；首次打开网页请设置新密码。', flush=True)
             if not (staging / 'settings.json').is_file():
                 (staging / 'settings.json').write_text('{"auto_update": false}\n',
                                                        encoding='utf-8', newline='\n')
@@ -1424,11 +1442,13 @@ class Installer:
                        TSF_AUTH_FILE=str(staging / 'auth.conf'),
                        TSF_SETTINGS=str(staging / 'settings.json'))
             run([self.python(), '-B', str(staging / 'sentry-viewer.py'), '--ota-check'], env=env)
-            app.rename(backup)
+            if app_ok:
+                app.rename(backup)
             try:
                 staging.rename(app)
             except BaseException:
-                backup.rename(app)
+                if app_ok and backup.exists():
+                    backup.rename(app)
                 raise
             swapped = True
             self.install_apk_key()
@@ -1451,9 +1471,10 @@ class Installer:
                 raise InstallError('安装期间定时任务被其他程序修改，停止发布')
             self._replace_file(cron_path, cron_new, old_cron_mode)
             cron_changed = True
-            # 备份只留程序，旧缓存与 FFmpeg 大文件随备份释放，不在卡上多占一份
-            shutil.rmtree(backup / 'cache', ignore_errors=True)
-            shutil.rmtree(backup / 'vendor', ignore_errors=True)
+            if app_ok:
+                # 备份只留程序，旧缓存与 FFmpeg 大文件随备份释放，不在卡上多占一份
+                shutil.rmtree(backup / 'cache', ignore_errors=True)
+                shutil.rmtree(backup / 'vendor', ignore_errors=True)
         except BaseException:
             if swapped:
                 if app.exists():
@@ -1473,8 +1494,11 @@ class Installer:
         finally:
             if staging.exists():
                 shutil.rmtree(staging, ignore_errors=True)
-        print('升级完成，旧程序已备份到 %s' % backup)
-        print('若升级后网页打不开，可执行 `sudo ./install.sh rollback` 命令行回滚')
+        if app_ok:
+            print('升级完成，旧程序已备份到 %s' % backup)
+            print('若升级后网页打不开，可执行 `sudo ./install.sh rollback` 命令行回滚')
+        else:
+            print('升级完成，程序目录已重建（原目录不存在，无旧程序备份）')
         if conf_backup:
             print('旧配置已备份到 %s' % conf_backup)
         for service in ('tesla-live', 'tesla-viewer'):
