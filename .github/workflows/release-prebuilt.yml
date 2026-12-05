@@ -1,0 +1,73 @@
+name: Release prebuilt signed packages
+
+on:
+  push:
+    branches:
+      - prebuilt-release
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dev
+          fetch-depth: 0
+
+      - name: Read prebuilt APK metadata
+        run: |
+          git fetch origin prebuilt-release
+          mkdir -p prebuilt dist
+          git show origin/prebuilt-release:release.json > prebuilt/release.json
+          git show origin/prebuilt-release:apk-key.pem > prebuilt/apk-key.pem
+          version=$(python3 -c "import json; print(json.load(open('prebuilt/release.json'))['version'])")
+          tag=$(python3 -c "import json; print(json.load(open('prebuilt/release.json'))['tag'])")
+          commit=$(python3 -c "import json; print(json.load(open('prebuilt/release.json')).get('commit') or 'dev')")
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
+          echo "RELEASE_COMMIT=$commit" >> "$GITHUB_ENV"
+          git show "origin/prebuilt-release:apk/tesla-sentry-f50-$version.apk" > "dist/tesla-sentry-f50-$version.apk"
+          sha256sum "dist/tesla-sentry-f50-$version.apk" "prebuilt/apk-key.pem"
+
+      - name: Set up QEMU for arm64 containers
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - name: Build offline .run package
+        run: |
+          docker run --rm --platform linux/arm64 \
+            -v "$GITHUB_WORKSPACE:/work" \
+            -e APK_SIGN_PUBKEY=/work/prebuilt/apk-key.pem \
+            -w /work \
+            alpine:3.23 \
+            sh -c 'apk add --no-cache curl ca-certificates blkid e2fsprogs flock losetup xz openssl &&
+                   sh openwrt/build-offline.sh'
+
+      - name: Remove previous release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG" \
+              --jq '.assets[] | "\(.id)"' |
+              while read -r id; do
+                [ -n "$id" ] && gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$id"
+              done
+          fi
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: ${{ env.RELEASE_TAG }}
+          target_commitish: ${{ env.RELEASE_COMMIT }}
+          files: |
+            dist/tesla-sentry-f50-*.apk
+            dist/tesla-sentry-f50-offline-*.run
+          fail_on_unmatched_files: true
+          generate_release_notes: true
