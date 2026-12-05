@@ -320,6 +320,32 @@ cat /etc/tesla-sentry.conf
 
 检查是否有多个播放、导出或手动转码请求同时排队，以及设备温度是否持续偏高。不要同时提高 `TSF_PART_THREADS`、`TSF_TR_THREADS` 和媒体并发来“加速”，这更容易导致内存压力、温控降档或重启。
 
+### 7.4 为什么硬件编码（VPU）不可用
+
+F50 上 `h264_v4l2m2m` 能否工作取决于内核，不取决于 FFmpeg。mu300-linux 7.3.1 基线没有可用的 VPU 编码驱动，因此换 FFmpeg、补 `/dev/video*` 节点或 `modprobe` 都不会让硬件编码出现。
+
+先在设备上确认：
+
+```sh
+uname -r
+grep -i video4linux /proc/devices
+ls -l /dev/video* 2>/dev/null
+ls /sys/class/video4linux 2>/dev/null
+ffmpeg -hide_banner -encoders | grep -E 'h264_v4l2m2m|libx264'
+python3 /opt/tesla-sentry/scripts/tsf-transcode-bench.py <一段录像> --no-metrics
+```
+
+已核实的原因（发布内核包与上游 7.3.1 源码检查）：
+
+- mu300-linux 7.3.1 发布包的 `kernel.config` 中 `# CONFIG_MEDIA_PLATFORM_SUPPORT is not set`，只保留 USB 摄像头/DVB 等 V4L2 能力；`drivers/media/platform` 下的平台驱动没有编入，`v4l2-mem2mem` 没有设备可以绑定。
+- 上游 7.3.1 没有 Unisoc/Sprd VPU 驱动：`drivers/media/platform/verisilicon` 只匹配 Rockchip、NXP、Allwinner、Microchip、ST 等 compatible；`arch/arm64/boot/dts/sprd/ums9620.dtsi` 也没有 video-codec 节点。
+- 厂商 Android 固件里的 `/dev/vpu_enc0`、`/dev/vpu_enc1` 是私有字符设备（`ueventd.rc` 中归 camera 组），不是 V4L2 M2M 节点；mu300-linux 的 Linux 内核包也没有提供对应驱动。
+- mu300-linux 7.3.1 内核包中没有 VPU 固件或固件加载请求；驱动本身缺失，单独装固件也无处加载。
+
+结论：F50 + mu300-linux 7.3.1 上硬件 H.264 编码在系统层面不存在。`tsf-transcode-bench.py` 会列出 `h264_v4l2m2m`，但 VPU 一栏失败是预期结果，不是参数问题。要继续使用硬件编码，需要先有 sprd VPU 的 V4L2 M2M 内核驱动（以及 DT/IOMMU/时钟/电源支持），或回到厂商 Android 固件及其私有用户态；这两条都不在当前项目的交付物中。
+
+已验证：上述内核配置、驱动源码和模块清单来自 mu300-linux 7.3.1 发布包与上游源码检查，并与 2026.12.03 的设备实测一致（`/proc/devices` 无 video4linux、0 个 video 节点）。待上机：如果将来换用带 V4L2 M2M 编码节点的内核，先用 bench 脚本确认节点具备 `M2M` 能力并真的能出帧，再考虑替换 CPU 编码。
+
 ## 8. 播放黑屏、只有声音、卡顿或进度异常
 
 ### 8.1 编码与浏览器

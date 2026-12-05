@@ -23,8 +23,10 @@
 
 import argparse
 import glob
+import gzip
 import json
 import os
+import platform
 import re
 import resource
 import shutil
@@ -86,6 +88,81 @@ def max_temperature():
         except (OSError, ValueError):
             pass
     return max(vals) if vals else None
+
+
+def _read_text(path):
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as stream:
+            return stream.read()
+    except OSError:
+        return ""
+
+
+def _kernel_config():
+    """读取内核配置；没有 /proc/config.gz 或 /boot/config-* 时返回空字符串。"""
+    release = platform.release()
+    for path, compressed in (("/proc/config.gz", True),
+                             ("/boot/config-" + release, False)):
+        if not os.path.isfile(path):
+            continue
+        try:
+            if compressed:
+                with gzip.open(path, "rt", encoding="utf-8", errors="replace") as stream:
+                    return stream.read()
+            return _read_text(path)
+        except OSError:
+            continue
+    return ""
+
+
+def kernel_video_report():
+    """收集内核对 V4L2 M2M 的支持情况。
+
+    h264_v4l2m2m 只是 ffmpeg 侧的封装: 内核必须先注册 video4linux 字符设备，
+    再由平台驱动提供 V4L2 mem2mem 编码节点，编码器才有设备可打开。F50 的
+    mu300-linux 7.3.1 内核没有编入 MEDIA_PLATFORM_SUPPORT，也没有 sprd VPU
+    驱动，这组信息可以直接解释 VPU 一栏为什么会失败。
+    """
+    report = {
+        "release": platform.release(),
+        "video4linux": False,
+        "dev_nodes": sorted(glob.glob("/dev/video*")),
+        "sysfs_nodes": sorted(glob.glob("/sys/class/video4linux/video*")),
+        "modules": [],
+        "compatible": "",
+        "media_platform": None,
+        "mem2mem_drivers": None,
+    }
+    for line in _read_text("/proc/devices").splitlines():
+        if re.search(r"\bvideo4linux\b", line):
+            report["video4linux"] = True
+            break
+    for name in ("videodev", "v4l2_mem2mem", "hantro_vpu", "sprd_vpu", "sprd_vsp"):
+        if os.path.isdir(os.path.join("/sys/module", name)):
+            report["modules"].append(name)
+    report["compatible"] = _read_text("/proc/device-tree/compatible").replace("\0", " ").strip()
+    config = _kernel_config()
+    if config:
+        report["media_platform"] = bool(re.search(r"^CONFIG_MEDIA_PLATFORM_SUPPORT=y", config, re.M))
+        report["mem2mem_drivers"] = bool(re.search(r"^CONFIG_V4L_MEM2MEM_DRIVERS=y", config, re.M))
+    return report
+
+
+def print_kernel_video(report):
+    print("内核: %s" % report["release"])
+    print("V4L2 内核设备: %s" % ("有" if report["video4linux"] else
+                                 "无（/proc/devices 未注册 video4linux）"))
+    print("V4L2 节点: /dev %d 个, sysfs %d 个" %
+          (len(report["dev_nodes"]), len(report["sysfs_nodes"])))
+    if report["modules"]:
+        print("已加载视频模块: %s" % ", ".join(report["modules"]))
+    if report["media_platform"] is not None:
+        print("内核配置: MEDIA_PLATFORM_SUPPORT=%s, V4L_MEM2MEM_DRIVERS=%s" %
+              ("y" if report["media_platform"] else "n",
+               "y" if report["mem2mem_drivers"] else "n"))
+    if not (report["video4linux"] or report["dev_nodes"] or report["sysfs_nodes"]):
+        print("结论: 该内核没有 V4L2 视频设备，h264_v4l2m2m 无节点可打开；"
+              "VPU 对比失败属于内核/驱动缺失，不是 ffmpeg 参数问题。")
 
 
 def ffmpeg_listing(ffmpeg, flag):
@@ -372,6 +449,8 @@ def main():
     if not encoders:
         sys.exit("ffmpeg 里既没有 libx264 也没有 h264_v4l2m2m，无法对比")
 
+    kernel = kernel_video_report()
+    print_kernel_video(kernel)
     filters = {"libvmaf": False if args.no_metrics else has_filter(ffmpeg, "libvmaf")}
     print("ffmpeg: %s" % ffmpeg)
     print("可用编码器: %s" % ", ".join(sorted(ENCODERS[k]["name"] for k in encoders)))
@@ -396,7 +475,8 @@ def main():
 
     if args.json:
         with open(args.json, "w") as f:
-            json.dump({"ffmpeg": ffmpeg, "encoders": sorted(encoders),
+            json.dump({"ffmpeg": ffmpeg, "kernel": kernel,
+                       "encoders": sorted(encoders),
                        "vmaf": filters["libvmaf"], "results": results},
                       f, ensure_ascii=False, indent=2)
         print("\nJSON 已写入: %s" % args.json)
