@@ -113,19 +113,30 @@ sudo ./install.sh check
 
 `check` 只检查硬件、Python、USB Gadget、exFAT、存储和 FFmpeg 能力，不修改系统。
 
-### 2. apk 一键安装（OpenWrt 25.12+）
+### 2. Release 安装（OpenWrt 25.12+）
 
-OpenWrt 25.12 起使用 apk。每个版本的 GitHub Release 提供一个 zip，zip 内只有 apk 安装包和 `install.sh`：
+每个版本的 GitHub Release 提供两个独立资产：
+
+- `tesla-sentry-f50-<version>.apk`：可直接安装的 apk，依赖由固件软件源解析（需要网络或已提前装好依赖）。
+- `tesla-sentry-f50-offline-<version>.zip`：离线安装包，自带 aarch64 Python、FFmpeg/ffprobe、磁盘工具、字体和证书；安装过程不访问网络、不执行 `git fetch`，也不调用 `apk`/`opkg`。
+
+在线安装 apk：
 
 ```sh
-unzip tesla-sentry-f50-*.zip -d tesla-sentry-f50
-cd tesla-sentry-f50
-sudo sh install.sh
+sudo apk add --allow-untrusted ./tesla-sentry-f50-<version>.apk
 ```
 
-`install.sh` 会用 `apk add --allow-untrusted` 安装同目录的 apk；apk 的 post-install 钩子再调用仓库原有的 `install.sh`，完成程序落盘、`/etc/tesla-sentry.conf` 配置、procd 服务注册并启动服务。安装逻辑与源码安装一致，不会自动格式化或挂载未准备的数据卡；需要 `--init-card` 时请使用下面的源码安装方式。
+离线安装（设备连不上网络时）：
 
-apk 的运行时文件位于 `/usr/share/tesla-sentry`，安装器仍把程序放到 `/opt/tesla-sentry`。
+```sh
+unzip tesla-sentry-f50-offline-*.zip
+cd tesla-sentry-f50-offline-*
+sudo ./install.sh
+```
+
+两种方式最终都会调用仓库原有的 `install.sh`/`scripts/install.py`，完成程序落盘、`/etc/tesla-sentry.conf` 配置、procd 服务注册并启动服务。安装逻辑与源码安装一致，不会自动格式化或挂载未准备的数据卡；需要 `--init-card` 时请使用下面的源码安装方式。
+
+apk 的运行时文件位于 `/usr/share/tesla-sentry`，安装器仍把程序放到 `/opt/tesla-sentry`。离线包会把约 200 MB 运行库复制到 `/opt/tesla-sentry/runtime`，请先确认 `/opt` 空间充足。
 
 ### 3. 源码安装
 
@@ -420,20 +431,24 @@ iOS 原生全屏及元素全屏的系统手势会在放大后平移时退出。�
 
 ---
 
-## 打包 apk
+## 打包与发布
 
-apk 使用 APKv3 格式，需要 Linux 主机和 apk-tools v3（例如 Alpine 3.23+，提供 `apk mkpkg`）：
+apk 使用 APKv3 格式，需要 Linux 主机和 apk-tools v3（例如 Alpine 3.23+，提供 `apk mkpkg`）；离线包还需要 aarch64 构建环境：
 
 ```sh
+# 在线 apk
 sudo ./openwrt/build-apk.sh
+
+# 离线安装包（构建时下载固定版本的便携 Python 与 Noto Sans SC，安装时完全离线）
+sudo ./openwrt/build-offline.sh
 ```
 
-脚本把运行时源码安装到 `/usr/share/tesla-sentry`，由 post-install 钩子调用原有 `install.sh`；产物在 `dist/`：
+产物在 `dist/`：
 
 - `tesla-sentry-f50-<version>.apk`
-- `tesla-sentry-f50-<version>.zip`：release 附件，只含 apk 和 `install.sh`
+- `tesla-sentry-f50-offline-<version>.zip`：解压后执行 `sudo ./install.sh`，不依赖 git 或在线下载
 
-推送 `v*` 标签时，`.github/workflows/release-apk.yml` 会在 Alpine 容器里重新构建并自动发布 GitHub Release；release 资产只有这个 zip。
+推送 `v*` 标签时，`.github/workflows/release-apk.yml` 会在 arm64 Alpine 容器里重新构建，并把 apk 与离线 zip 作为两个独立资产发布到 GitHub Release；重复推送同一标签会先清空旧资产再上传。
 
 ---
 

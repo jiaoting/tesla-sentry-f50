@@ -1,0 +1,274 @@
+#!/bin/sh
+# 构建 Tesla Cloud Sentry F50 的 OpenWrt 离线安装包（aarch64 + musl）。
+#
+# 产物：
+#   dist/tesla-sentry-f50-offline-<version>.zip
+#   zip 根目录是 tesla-sentry-f50-offline-<version>/，解压后执行：
+#     sudo ./install.sh
+#   安装过程只使用包内 runtime/，不调用 git、apk、opkg 或任何在线下载。
+#
+# 需要 Linux aarch64 主机和 apk-tools（Alpine 3.23+）：
+#   sudo ./openwrt/build-offline.sh
+# 构建阶段会下载固定版本的便携 CPython 和 Noto Sans SC 字体；可用
+# TSF_OFFLINE_CACHE 指定缓存目录，避免重复下载。
+set -eu
+
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+if [ "$(id -u)" != 0 ]; then
+    if command -v sudo >/dev/null 2>&1; then
+        exec sudo -E sh "$0" "$@"
+    fi
+    echo "请用 root 或 sudo 运行" >&2
+    exit 1
+fi
+
+die() { echo "[ERROR] $*" >&2; exit 1; }
+
+[ "$(uname -s)" = Linux ] && [ "$(uname -m)" = aarch64 ] ||
+    die "离线运行库必须在 Linux aarch64 上构建（例如 Alpine 3.23 aarch64）"
+
+version=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$root/version.json" | head -n 1)
+[ -n "$version" ] || die "无法从 version.json 读取版本号"
+
+cache=${TSF_OFFLINE_CACHE:-/tmp/tsf-offline-cache}
+mkdir -p "$cache"
+
+PBS_NAME='cpython-3.12.16+20261201-aarch64-unknown-linux-musl-install_only_stripped.tar.gz'
+PBS_URL='https://github.com/astral-sh/python-build-standalone/releases/download/20261201/cpython-3.12.16%2B20261201-aarch64-unknown-linux-musl-install_only_stripped.tar.gz'
+PBS_SHA='c796c6effc4a8dee6bd724b4558fda79515d555799a819a6f586a862c2bc2273'
+FONT_NAME='NotoSansSC.ttf'
+FONT_URL='https://raw.githubusercontent.com/google/fonts/2894aab31764f10f29c421bdfd2340d3b382d384/ofl/notosanssc/NotoSansSC%5Bwght%5D.ttf'
+FONT_SHA='a3041811a78c361b1de50f953c805e0244951c21c5bd412f7232ef0d899af0da'
+
+fetch() {
+    url=$1
+    sha=$2
+    out=$3
+    if [ -f "$out" ] && echo "$sha  $out" | sha256sum -c - >/dev/null 2>&1; then
+        return 0
+    fi
+    echo "==> 下载 $(basename "$out")"
+    tmp="$out.part"
+    rm -f "$tmp"
+    if command -v curl >/dev/null 2>&1; then
+        curl -fL --retry 3 --connect-timeout 20 --max-time 600 -o "$tmp" "$url" ||
+            die "下载失败: $url"
+    elif command -v wget >/dev/null 2>&1; then
+        wget -O "$tmp" "$url" || die "下载失败: $url"
+    else
+        die "需要 curl 或 wget 下载构建依赖"
+    fi
+    echo "$sha  $tmp" | sha256sum -c - >/dev/null 2>&1 ||
+        die "SHA-256 校验失败: $(basename "$out")"
+    mv "$tmp" "$out"
+}
+
+fetch "$PBS_URL" "$PBS_SHA" "$cache/$PBS_NAME"
+fetch "$FONT_URL" "$FONT_SHA" "$cache/$FONT_NAME"
+
+for tool in flock losetup blkid mke2fs; do
+    command -v "$tool" >/dev/null 2>&1 || die "缺少构建依赖: $tool（Alpine: apk add flock losetup blkid e2fsprogs）"
+done
+[ -x /bin/busybox ] || die "缺少 /bin/busybox"
+[ -f /etc/ssl/certs/ca-certificates.crt ] || die "缺少 ca-certificates"
+[ -e /lib/ld-musl-aarch64.so.1 ] || die "缺少 musl 动态加载器"
+
+# 必须使用 util-linux 版本：busybox flock/losetup 不支持安装器的自检参数。
+flock --version >/dev/null 2>&1 || die "flock 不是 util-linux 版本"
+losetup --version >/dev/null 2>&1 || die "losetup 不是 util-linux 版本"
+blkid --version >/dev/null 2>&1 || die "blkid 不可用"
+
+stage=$(mktemp -d "${TMPDIR:-/tmp}/tsf-offline.XXXXXX") || exit 1
+trap 'rm -rf "$stage"' EXIT INT TERM
+
+pkg="$stage/tesla-sentry-f50-offline-$version"
+runtime="$pkg/runtime"
+mkdir -p "$pkg/scripts" "$pkg/openwrt/init.d" "$pkg/vendor/ffmpeg" \
+    "$runtime/bin" "$runtime/lib" "$runtime/fonts" "$runtime/certs" "$runtime/etc"
+
+for file in sentry-viewer.py tesla-live-sync.py storage_allocation.py storage_resize.py \
+            version.json install.sh uninstall.sh; do
+    cp -p "$root/$file" "$pkg/$file"
+done
+cp -p "$root"/scripts/* "$pkg/scripts/"
+cp -p "$root"/openwrt/init.d/* "$pkg/openwrt/init.d/"
+cp -p "$root"/vendor/ffmpeg/*.tar.xz "$pkg/vendor/ffmpeg/"
+
+# ---- 便携 CPython（aarch64 musl，自带标准库，仅依赖系统 musl 加载器）----
+rm -rf "$stage/pbs" && mkdir -p "$stage/pbs"
+tar -xzf "$cache/$PBS_NAME" -C "$stage/pbs"
+pbs="$stage/pbs/python"
+[ -x "$pbs/bin/python3.12" ] || die "便携 Python 目录结构不符合预期"
+cp "$pbs/bin/python3.12" "$runtime/bin/python3"
+cp -a "$pbs/lib/python3.12" "$runtime/lib/"
+
+# 去掉安装器不需要的测试/IDE/打包与 Tcl/Tk 组件，减少体积。
+for name in test idlelib tkinter turtledemo ensurepip lib2to3 pydoc_data site-packages __pycache__; do
+    rm -rf "$runtime/lib/python3.12/$name"
+done
+rm -f "$runtime"/lib/python3.12/lib-dynload/_tkinter*.so
+rm -rf "$runtime"/lib/python3.12/config-*
+find "$runtime/lib/python3.12" -type d -name __pycache__ -exec rm -rf {} \; 2>/dev/null || true
+
+# ---- FFmpeg/ffprobe（仓库自带静态 aarch64 构建）----
+rm -rf "$stage/ffmpeg" && mkdir -p "$stage/ffmpeg"
+xz -dc "$pkg"/vendor/ffmpeg/*.tar.xz | tar -xf - -C "$stage/ffmpeg"
+ffdir=$(find "$stage/ffmpeg" -mindepth 1 -maxdepth 1 -type d -name 'ffmpeg-*' | head -n 1)
+[ -n "$ffdir" ] || die "FFmpeg 压缩包目录结构不符合预期"
+cp "$ffdir/ffmpeg" "$runtime/bin/ffmpeg"
+cp "$ffdir/ffprobe" "$runtime/bin/ffprobe"
+
+# ---- musl 加载器与磁盘工具 ----
+cp -L /lib/ld-musl-aarch64.so.1 "$runtime/lib/ld-musl-aarch64.so.1"
+cp /bin/busybox "$runtime/bin/busybox"
+cp -L "$(command -v flock)" "$runtime/bin/flock"
+cp -L "$(command -v losetup)" "$runtime/bin/losetup"
+cp -L "$(command -v blkid)" "$runtime/bin/blkid.real"
+cp -L "$(command -v mke2fs)" "$runtime/bin/mkfs.ext4.real"
+cp /etc/mke2fs.conf "$runtime/etc/mke2fs.conf"
+
+copy_lib() {
+    name=$1
+    src=$(find /usr/lib /lib -maxdepth 1 -name "$name" -print -quit 2>/dev/null || true)
+    [ -n "$src" ] || die "缺少运行库: $name"
+    cp -L "$src" "$runtime/lib/$name"
+}
+for lib in libblkid.so.1 libeconf.so.0 libuuid.so.1 libext2fs.so.2 libcom_err.so.2 libe2p.so.2; do
+    copy_lib "$lib"
+done
+
+# busybox 多合一工具：保留一个 busybox，其余用极小的 sh 包装器。
+for applet in mount umount readlink setsid; do
+    cat > "$runtime/bin/$applet" <<EOF
+#!/bin/sh
+dir=\$(CDPATH= cd -- "\$(dirname -- "\$0")" && pwd)
+exec "\$dir/busybox" $applet "\$@"
+EOF
+done
+
+cat > "$runtime/bin/blkid" <<'EOF'
+#!/bin/sh
+dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+LD_LIBRARY_PATH="$dir/../lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" exec "$dir/blkid.real" "$@"
+EOF
+
+cat > "$runtime/bin/mkfs.ext4" <<'EOF'
+#!/bin/sh
+dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+LD_LIBRARY_PATH="$dir/../lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+MKE2FS_CONFIG="$dir/../etc/mke2fs.conf" exec "$dir/mkfs.ext4.real" -t ext4 "$@"
+EOF
+
+cp "$cache/$FONT_NAME" "$runtime/fonts/NotoSansSC.ttf"
+cp /etc/ssl/certs/ca-certificates.crt "$runtime/certs/cacert.pem"
+
+# 把可能存在的符号链接全部展开；install.py 明确拒绝运行库中的符号链接。
+if find "$runtime" -type l | grep -q .; then
+    find "$runtime" -type l | while IFS= read -r link; do
+        real=$(readlink -f "$link") || die "无法解析符号链接: $link"
+        cp -L "$real" "$link.tmp"
+        rm -f "$link"
+        mv "$link.tmp" "$link"
+    done
+fi
+
+# 安装器只接受 644/755 两种权限。
+find "$runtime" -type f -exec chmod 644 {} \;
+find "$runtime/bin" -type f -exec chmod 755 {} \;
+chmod 755 "$pkg/install.sh" "$pkg/uninstall.sh"
+chmod 755 "$pkg"/scripts/*.py "$pkg"/scripts/*.sh
+chmod 755 "$pkg"/openwrt/init.d/*
+chmod 644 "$runtime/fonts/NotoSansSC.ttf" "$runtime/certs/cacert.pem"
+
+# ---- 自检：Python 标准库、子进程重启、磁盘工具、四路合成、中文水印、H.264 ----
+export PYTHONDONTWRITEBYTECODE=1
+"$runtime/bin/python3" -B -c \
+    'import ssl,fcntl,http.server,zipfile,threading,ctypes,sqlite3,bz2,lzma,zlib,multiprocessing,hashlib,socket'
+expected=$(readlink -f "$runtime/bin/python3")
+actual=$("$runtime/bin/python3" -B -c 'import sys; print(sys.executable)')
+[ "$(readlink -f "$actual")" = "$expected" ] || die "离线 Python 子进程无法通过自带路径重启"
+"$runtime/bin/blkid" --version >/dev/null 2>&1 || die "离线 blkid 自检失败"
+"$runtime/bin/flock" --version >/dev/null 2>&1 || die "离线 flock 自检失败"
+"$runtime/bin/losetup" --version >/dev/null 2>&1 || die "离线 losetup 自检失败"
+
+work="$stage/ffcheck"
+mkdir -p "$work"
+printf '1\n00:00:00,000 --> 00:00:01,000\n行车记录\n' > "$work/test.srt"
+graph="[0:v]split=4[a][b][c][d];[a][b][c][d]xstack=inputs=4:layout=0_0|w0_0|0_h0|w0_h0,subtitles=test.srt:fontsdir=$runtime/fonts[v]"
+if ! (cd "$work" && "$runtime/bin/ffmpeg" -v error -f lavfi -i 'color=size=160x90:rate=5' \
+        -filter_complex "$graph" -map '[v]' -frames:v 5 -threads 1 -c:v libx264 \
+        test.mp4 2>ffmpeg.err); then
+    cat "$work/ffmpeg.err" >&2 || true
+    die "离线 ffmpeg 编码自检失败"
+fi
+probe=$("$runtime/bin/ffprobe" -v error -select_streams v:0 \
+    -show_entries stream=width,height,codec_name,nb_frames -of json "$work/test.mp4") ||
+    die "离线 ffprobe 自检失败"
+printf '%s' "$probe" | "$runtime/bin/python3" -B -c \
+    'import json,sys; s=json.load(sys.stdin)["streams"][0]; assert (s.get("width"),s.get("height"),s.get("codec_name"),s.get("nb_frames"))==(320,180,"h264","5"), s' ||
+    die "离线 ffmpeg 输出参数不符合预期"
+"$runtime/bin/ffmpeg" -v error -i "$work/test.mp4" -f null - 2>"$work/ffmpeg-decode.err" ||
+    { cat "$work/ffmpeg-decode.err" >&2 || true; die "离线 ffmpeg 解码自检失败"; }
+
+find "$runtime" -type d -name __pycache__ -exec rm -rf {} \; 2>/dev/null || true
+
+# ---- manifest：install.py 会逐文件校验大小/SHA-256/权限 ----
+"$runtime/bin/python3" -B - "$runtime" <<'PY'
+import hashlib
+import json
+import os
+import sys
+
+runtime = sys.argv[1]
+files = {}
+for base, dirs, names in os.walk(runtime):
+    dirs.sort()
+    names.sort()
+    for name in names:
+        path = os.path.join(base, name)
+        rel = os.path.relpath(path, runtime).replace(os.sep, '/')
+        if rel == 'manifest.json':
+            continue
+        if os.path.islink(path):
+            raise SystemExit('离线运行库含符号链接: ' + rel)
+        mode = 0o755 if os.stat(path).st_mode & 0o111 else 0o644
+        os.chmod(path, mode)
+        with open(path, 'rb') as stream:
+            digest = hashlib.sha256(stream.read()).hexdigest()
+        files[rel] = {'size': os.path.getsize(path), 'sha256': digest, 'mode': mode}
+required = {'bin/python3', 'bin/ffmpeg', 'bin/ffprobe', 'bin/losetup', 'bin/blkid',
+            'bin/flock', 'bin/mount', 'bin/umount', 'bin/readlink', 'bin/setsid',
+            'fonts/NotoSansSC.ttf', 'certs/cacert.pem', 'lib/ld-musl-aarch64.so.1'}
+missing = required - set(files)
+if missing:
+    raise SystemExit('离线运行库缺少: ' + ', '.join(sorted(missing)))
+with open(os.path.join(runtime, 'manifest.json'), 'w', encoding='utf-8') as stream:
+    json.dump({'platform': 'aarch64-linux-musl', 'files': files}, stream,
+              ensure_ascii=False, indent=1, sort_keys=True)
+    stream.write('\n')
+print('==> 运行库文件数: %d' % len(files))
+PY
+chmod 644 "$runtime/manifest.json"
+
+mkdir -p "$root/dist"
+zip="$root/dist/tesla-sentry-f50-offline-$version.zip"
+rm -f "$zip"
+"$runtime/bin/python3" -B - "$pkg" "$zip" <<'PY'
+import os
+import sys
+import zipfile
+
+src, out = sys.argv[1:3]
+base = os.path.dirname(src)
+with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
+    for root, dirs, files in os.walk(src):
+        dirs.sort()
+        files.sort()
+        for name in files:
+            path = os.path.join(root, name)
+            arc = os.path.relpath(path, base).replace(os.sep, '/')
+            archive.write(path, arc)
+PY
+
+echo "==> 完成"
+ls -lh "$zip"

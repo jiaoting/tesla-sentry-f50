@@ -1,4 +1,4 @@
-name: Release OpenWrt apk
+name: Release OpenWrt packages
 
 on:
   push:
@@ -16,23 +16,46 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build apk and release zip
+      - name: Set up QEMU for arm64 containers
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - name: Build apk and offline package
         run: |
-          docker run --rm \
+          docker run --rm --platform linux/arm64 \
             -v "$GITHUB_WORKSPACE:/work" \
             -w /work \
             alpine:3.23 \
-            sh -c 'apk add --no-cache python3 && sh openwrt/build-apk.sh'
+            sh -c 'apk add --no-cache curl ca-certificates blkid e2fsprogs flock losetup xz &&
+                   sh openwrt/build-apk.sh &&
+                   sh openwrt/build-offline.sh'
+
+      - name: Remove previous release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG" \
+              --jq '.assets[] | "\(.id)"' |
+              while read -r id; do
+                [ -n "$id" ] && gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$id"
+              done
+          fi
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
-          name: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: ${{ env.RELEASE_TAG }}
           target_commitish: ${{ github.event_name == 'workflow_dispatch' && 'dev' || github.sha }}
-          files: dist/tesla-sentry-f50-*.zip
+          files: |
+            dist/tesla-sentry-f50-*.apk
+            dist/tesla-sentry-f50-offline-*.zip
           fail_on_unmatched_files: true
           generate_release_notes: true
