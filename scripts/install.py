@@ -24,7 +24,7 @@ APP = '/opt/tesla-sentry'
 CONF = '/etc/tesla-sentry.conf'
 SERVICES = ('tsf-mount', 'tesla-gadget', 'tesla-live', 'tesla-viewer')
 SCRIPTS = ('mkexfat.py', 'tesla-gadget.sh', 'tesla-usb-start.sh', 'tesla-img.sh', 'tesla-sync.sh',
-           'usb-selfheal.sh', 'tsf-storage.sh', 'tsf-maintenance.sh')
+           'usb-selfheal.sh', 'tsf-storage.sh', 'tsf-maintenance.sh', 'vpu-load.sh')
 MARKER = 'installation.json'
 FFMPEG_DOWNLOAD_URLS = (
     # 固定版本的 aarch64 全静态构建(无动态解释器, 可在 OpenWrt musl 上直接运行);
@@ -173,8 +173,15 @@ def install_payload(source, target):
     """保留 APP 下的相对目录；文本统一 LF，二进制按字节原子发布。"""
     target.parent.mkdir(parents=True, exist_ok=True)
     temporary = target.with_name('.' + target.name + '.tsf-' + secrets.token_hex(6))
-    binary = source.name.endswith('.tar.xz')
-    mode = 0o644 if binary or source.name == 'version.json' else 0o755
+    suffix = source.suffix.lower()
+    binary = (source.name.endswith('.tar.xz') or suffix in ('.so', '.ko')
+              or source.parent.name in ('bin', 'lib', 'ko'))
+    if binary:
+        mode = 0o755 if source.parent.name == 'bin' else 0o644
+    elif source.parent.name == 'bin' or suffix in ('.sh', '.py'):
+        mode = 0o755
+    else:
+        mode = 0o644
     try:
         if binary:
             with source.open('rb') as src, temporary.open('xb') as out:
@@ -414,11 +421,16 @@ class Installer:
     def payload(self):
         result = {APP + '/' + name: self.source / name
                   for name in ('sentry-viewer.py', 'tesla-live-sync.py', 'storage_allocation.py',
-                               'storage_resize.py', 'exfat_volume.py', 'image_media.py')}
+                               'storage_resize.py', 'exfat_volume.py', 'image_media.py', 'vpu_codec.py')}
         result[APP + '/version.json'] = self.source / 'version.json'
         package = ffmpeg_package(self.source)
         if package:
             result[APP + '/' + package['path']] = self.source / package['path']
+        runtime_root = self.source / 'vpu-runtime'
+        if runtime_root.is_dir():
+            for path in runtime_root.rglob('*'):
+                if path.is_file():
+                    result[APP + '/vpu-runtime/' + str(path.relative_to(runtime_root))] = path
         result.update({APP + '/' + name: self.source / 'scripts' / name for name in SCRIPTS})
         result.update({'/etc/init.d/' + name: self.source / 'openwrt/init.d' / name
                        for name in SERVICES})

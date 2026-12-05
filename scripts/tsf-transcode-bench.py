@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""VPU(h264_v4l2m2m) 与 CPU(libx264) 转码质量/性能对比工具。
+"""SPRD VPU(vpu_transcode) 与 CPU(libx264) 转码质量/性能对比工具。
 
-在 F50 设备上跑（需要有 /dev/video* 与 ffmpeg），用法示例:
+F50 的硬编不走 V4L2 M2M，而是 vpu-runtime + chroot 里的 vpu_transcode；
+VPU 不可用时脚本会提示原因并保留 CPU 一栏。在设备上跑，用法示例:
 
     # 默认: 720p / 1500kbps / 取前 10 秒, 同时测 CPU 与 VPU
     python3 scripts/tsf-transcode-bench.py /mnt/archive/2026-12-01_12-00-00-front.mp4
@@ -36,14 +37,30 @@ import tempfile
 import time
 import unicodedata
 
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+try:
+    import vpu_codec
+except ImportError:
+    vpu_codec = None
+
 # 与 sentry-viewer.py 保持一致的画质档位 (宽, 高, kbps)
 RES_SCALE = {"360p": (480, 360, 520), "480p": (640, 480, 900), "720p": (960, 720, 1500)}
 FFMPEG_CANDIDATES = ["/opt/tsf-ffmpeg/ffmpeg", "/usr/bin/ffmpeg", "/usr/local/bin/ffmpeg"]
 FFPROBE_CANDIDATES = ["/opt/tsf-ffmpeg/ffprobe", "/usr/bin/ffprobe", "/usr/local/bin/ffprobe"]
 ENCODERS = {
     "cpu": {"name": "libx264", "tag": "cpu-x264"},
-    "vpu": {"name": "h264_v4l2m2m", "tag": "vpu-v4l2"},
+    "vpu": {"name": "vpu_transcode", "tag": "vpu-hw"},
 }
+
+
+def vpu_available():
+    if vpu_codec is None:
+        return False
+    try:
+        return bool(vpu_codec.probe(auto_load=True).get("available"))
+    except Exception:
+        return False
 
 
 def pick_bin(explicit, candidates, name):
@@ -116,12 +133,10 @@ def _kernel_config():
 
 
 def kernel_video_report():
-    """收集内核对 V4L2 M2M 的支持情况。
+    """收集 V4L2 M2M 与 SPRD 私有 VPU 两套路径的状态。
 
-    h264_v4l2m2m 只是 ffmpeg 侧的封装: 内核必须先注册 video4linux 字符设备，
-    再由平台驱动提供 V4L2 mem2mem 编码节点，编码器才有设备可打开。F50 的
-    mu300-linux 7.3.1 内核没有编入 MEDIA_PLATFORM_SUPPORT，也没有 sprd VPU
-    驱动，这组信息可以直接解释 VPU 一栏为什么会失败。
+    F50 走的是后者：vpu.ko 等私有模块生成 /dev/sprd_vsp、/dev/vpu_enc*，
+    由 vpu-runtime 里的 vpu_transcode 编码，不需要 V4L2 M2M。
     """
     report = {
         "release": platform.release(),
@@ -129,6 +144,12 @@ def kernel_video_report():
         "dev_nodes": sorted(glob.glob("/dev/video*")),
         "sysfs_nodes": sorted(glob.glob("/sys/class/video4linux/video*")),
         "modules": [],
+        "sprd_nodes": [p for p in ("/dev/sprd_vsp", "/dev/vpu_enc0", "/dev/vpu_enc1", "/dev/ion")
+                       if os.path.exists(p)],
+        "sprd_modules": [n for n in ("vpu", "sprd_ion", "sprd_vpu_pw_domain",
+                                     "unisoc_iommu", "apsys_dvfs")
+                         if os.path.isdir(os.path.join("/sys/module", n))],
+        "vpu": vpu_available(),
         "compatible": "",
         "media_platform": None,
         "mem2mem_drivers": None,
@@ -160,9 +181,10 @@ def print_kernel_video(report):
         print("内核配置: MEDIA_PLATFORM_SUPPORT=%s, V4L_MEM2MEM_DRIVERS=%s" %
               ("y" if report["media_platform"] else "n",
                "y" if report["mem2mem_drivers"] else "n"))
-    if not (report["video4linux"] or report["dev_nodes"] or report["sysfs_nodes"]):
-        print("结论: 该内核没有 V4L2 视频设备，h264_v4l2m2m 无节点可打开；"
-              "VPU 对比失败属于内核/驱动缺失，不是 ffmpeg 参数问题。")
+    print("SPRD VPU 节点: %s" % (", ".join(report["sprd_nodes"]) or "无"))
+    if report["sprd_modules"]:
+        print("SPRD VPU 模块: %s" % ", ".join(report["sprd_modules"]))
+    print("SPRD VPU 编码: %s" % ("可用" if report["vpu"] else "不可用（将只测 CPU）"))
 
 
 def ffmpeg_listing(ffmpeg, flag):
@@ -172,8 +194,11 @@ def ffmpeg_listing(ffmpeg, flag):
 
 def available_encoders(ffmpeg):
     text = ffmpeg_listing(ffmpeg, "-encoders")
-    return {key for key, meta in ENCODERS.items()
-            if re.search(r"^\s*\S{6}\s+%s\s" % re.escape(meta["name"]), text, re.M)}
+    found = {key for key, meta in ENCODERS.items()
+             if re.search(r"^\s*\S{6}\s+%s\s" % re.escape(meta["name"]), text, re.M)}
+    if vpu_available():
+        found.add("vpu")
+    return found
 
 
 def has_filter(ffmpeg, name):
@@ -225,15 +250,25 @@ def encoder_args(kind, bitrate_kbps, preset, threads):
 
 def do_encode(ffmpeg, src, dst, kind, width, height, fps, bitrate_kbps,
               preset, threads, start, clip_seconds, src_duration=0):
-    cmd = [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-y"]
-    if start:
-        cmd += ["-ss", str(start)]
-    if clip_seconds:
-        cmd += ["-t", str(clip_seconds)]
-    cmd += ["-i", src, "-an", "-sn", "-dn",
-            "-vf", "scale=%d:%d:flags=bicubic,fps=%s" % (width, height, fps)]
-    cmd += encoder_args(kind, bitrate_kbps, preset, threads)
-    cmd += ["-pix_fmt", "yuv420p", "-movflags", "+faststart", dst]
+    if kind == "vpu":
+        if vpu_codec is None:
+            return {"ok": False, "error": "vpu_codec 模块不可用", "wall": 0, "cpu": 0}
+        cmd = vpu_codec.build_transcode_cmd(
+            src, dst, width, height, fps, bitrate_kbps, "h264",
+            ss=start or None, dur=clip_seconds or None, transport="mp4")
+        if not cmd:
+            return {"ok": False, "error": "SPRD VPU 不可用（缺少运行时或模块加载失败）",
+                    "wall": 0, "cpu": 0}
+    else:
+        cmd = [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-y"]
+        if start:
+            cmd += ["-ss", str(start)]
+        if clip_seconds:
+            cmd += ["-t", str(clip_seconds)]
+        cmd += ["-i", src, "-an", "-sn", "-dn",
+                "-vf", "scale=%d:%d:flags=bicubic,fps=%s" % (width, height, fps)]
+        cmd += encoder_args(kind, bitrate_kbps, preset, threads)
+        cmd += ["-pix_fmt", "yuv420p", "-movflags", "+faststart", dst]
 
     temp_before = max_temperature()
     cpu_before = child_cpu_seconds()
@@ -447,7 +482,7 @@ def main():
     ffprobe = pick_bin(args.ffprobe, FFPROBE_CANDIDATES, "ffprobe")
     encoders = available_encoders(ffmpeg)
     if not encoders:
-        sys.exit("ffmpeg 里既没有 libx264 也没有 h264_v4l2m2m，无法对比")
+        sys.exit("没有可用的编码器（libx264 与 SPRD VPU 都不可用），无法对比")
 
     kernel = kernel_video_report()
     print_kernel_video(kernel)

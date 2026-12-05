@@ -1,12 +1,13 @@
 {
-  "version": "2026.12.05.010",
+  "version": "2026.12.05.011",
   "date": "2026-12-05",
   "files": [
     "storage_allocation.py",
     "storage_resize.py",
     "exfat_volume.py",
     "image_media.py",
-    "tesla-live-sync.py"
+    "tesla-live-sync.py",
+    "vpu_codec.py"
   ],
   "ffmpeg_package": {
     "version": "7.0.2",
@@ -17,6 +18,11 @@
     "source_url": "https://johnvansickle.com/ffmpeg/releases/ffmpeg-7.0.2-arm64-static.tar.xz"
   },
   "notes": [
+    "T760 硬编上线：随安装包携带 SentryPod vpu-runtime 与 vpu-load.sh；实测 5.4.254 内核 vermagic 与 SPRD VPU 模块一致，开机/升级后自动加载并同步 chroot 设备节点，无需重刷内核",
+    "预览 1 秒分片与整段变体优先走 VPU 硬编（H.264/H.265），VPU 输出 MP4 后再用 ffmpeg 无损封装为 TS/MP4；失败时自动回退原有 CPU 软编，「纯软解」档强制 CPU",
+    "H.265 硬编输出带 hvc1 标签；整段变体保留原片 AAC 音轨；预览 TS 用 output_ts_offset 保持全片时间轴",
+    "实机验证：6 路并发 VPU 预览全部成功，dmesg 仅正常 probe/release，温度约 46°C、无异常重启",
+    "—— 2026.12.05.010 ——",
     "直读多路预读：全览/多路可见片段即使只存在于车机镜像，也会进入预读队列，切换摄像头不再等转码",
     "导出适配功耗档：水印合成与多路导出线程跟随「视频编解码」档位；H.265 导出改用固定码率，避免 CRF 标尺不同导致文件暴涨或编码过慢",
     "—— 2026.12.05.009 ——",

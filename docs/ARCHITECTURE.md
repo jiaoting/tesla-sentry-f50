@@ -209,19 +209,19 @@ SentryPod 的「免拷贝直读」也**不是**挂载镜像，更不是把文件
 
 分片线程池是两个转码槽共享的上限，单个分片实际线程数为「线程池 ÷ 并行槽数」（例如性能档 8÷2=4、均衡档 6÷2=3）。这样两路同时起播时不会把 8 核全部占满导致互相拖慢。
 
-H.265 只有在「FFmpeg 含 libx265 + 当前档位允许软编（性能最强）」时才实际输出 `hvc1`；其余情况由 `video_effective_codec()` 回退 `libx264`，设置页会显示回退原因。缓存键包含档位和实际编码，切换后旧分片不会以错误分辨率/编码被复用。
+检测到 T760 VPU 时，H.265 优先由硬件输出 `hvc1`；没有硬编时才按「FFmpeg 含 libx265 + 当前档位允许软编（性能最强）」的条件软编，其余情况由 `video_effective_codec()` 回退 `libx264`，设置页会显示回退原因。缓存键包含档位和实际编码，切换后旧分片不会以错误分辨率/编码被复用。
 
-SentryPod 的硬件加速依赖它自带的 `vpu-runtime/`：SPRD VPU 内核模块（`vpu.ko`、`sprd-ion.ko` 等）加 OMX/ion 用户态库和 `vpu_transcode` 二进制。本仓库基线（mu300-linux 7.3.1 与 5.4 内核）没有 VPU 驱动，也没有对应的内核符号与 ion 设备，直接照搬只会在 probe 阶段回退甚至拖慢启动。因此本轮不移植硬件转码，直读链路也不依赖 VPU：它只做 `pread`，CPU 占用与普通文件顺序读同一量级。
+### 8.5 T760 VPU 硬编（vpu-runtime）
 
-如果后续要打通硬编解，需要同时补齐以下组件（缺一不可，不是换 FFmpeg 参数能解决）：
+实测设备内核为 `5.4.254-gb50db5b6224c`，SentryPod 自带的 SPRD VPU 模块 vermagic 与之一致，且设备树已有 `32000000.video-codec`、`32100000.enc-core1`、`32200000.video-codec` 节点，因此不需要重编内核。本仓库随安装包携带 `vpu-runtime/`（`vpu.ko`、`sprd-ion.ko`、`sprd-vpu-pw-domain.ko`、OMX/ion 库与 `vpu_transcode`）和 `scripts/vpu-load.sh`：
 
-1. **内核驱动**：SPRD/展锐 VPU 的 V4L2 M2M 驱动（`vpu.ko` 或等价驱动），并打开 `CONFIG_VIDEO_*`/`CONFIG_MEDIA_*` 相关选项；上游 `verisilicon` 驱动不匹配 T760。
-2. **设备树与总线**：`video-codec`/`vpu` 节点、IOMMU、时钟、电源域、复位与中断映射；没有 DT 节点驱动不会 probe。
-3. **固件**：与 T760 VPU 版本匹配的固件，并确保内核固件加载路径存在。
-4. **内存与用户态**：ion/dma-buf 设备节点、权限与 OMX 用户态库；F50 Android 固件里的 `/dev/vpu_enc*` 是私有字符设备，不是 V4L2 节点。
-5. **FFmpeg 对接**：确认 `h264_v4l2m2m`/`hevc_v4l2m2m` 能实际编码，再在 `video_encoder_args()` 里增加硬编分支；本发布版有意不写未验证的硬编分支。
+1. `vpu-load.sh` 按依赖顺序加载 `unisoc-iommu` → `apsys-dvfs` → `sprd-ion` → `sprd-vpu-pw-domain` → `vpu`，并同步 `/dev/sprd_vsp`、`/dev/vpu_enc0/1`、`/dev/ion` 的 major:minor 与权限到宿主和 Android chroot。
+2. 编码进程通过 `chroot /opt/mu300/android` 调用 `/opt/vpu-runtime/vpu_transcode`，用 fd 3/4 传入源文件和输出目录，跨 chroot 读取宿主录像。
+3. `vpu_codec.py` 负责探测、按需自动加载、构造命令；`sentry-viewer.py` 在预览分片和整段变体两条路径上优先尝试 VPU，失败（运行时缺失、内核不匹配、加载失败、编码失败）时返回 `False`，由原有 CPU/ffmpeg 路径接手。
+4. 预览分片由 VPU 输出 MP4 后再用 ffmpeg `-c copy` 转 MPEG-TS，并用 `-output_ts_offset` 保持全片 PTS；整段变体则从原片取 AAC、从 VPU 输出取视频重新封装，H.265 加 `hvc1` 标签。
+5. 「纯软解」档强制走 CPU，便于排查兼容性；其余档位在 VPU 可用时优先硬编。硬件路径不参与 CPU 线程亲和性与温控降档逻辑，但预览/VIP 请求的抢占规则保持一致。
 
-可行性判断：在现有 mu300-linux 内核包上仅补 `.ko` 和固件**不可行**（缺 DT/IOMMU/时钟与驱动源码适配）；需要重新编译/移植内核并烧写验证，风险与工作量都高于本轮收益。当前更稳妥的路线是保留四档软编、内存分片与抢占式转码，把拖动秒响应做好。
+VPU 模块与 `vpu_transcode` 只在本机实测过的内核/运行时组合上启用；其他内核或缺失 runtime 时保持 CPU 软编，不影响已有功能。
 
 ## 9. SEI 行车遥测
 

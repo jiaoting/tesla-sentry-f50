@@ -87,13 +87,15 @@ mkdir -p "$pkg/scripts" "$pkg/openwrt/init.d" "$pkg/vendor/ffmpeg" \
     "$runtime/bin" "$runtime/lib" "$runtime/fonts" "$runtime/certs" "$runtime/etc"
 
 for file in sentry-viewer.py tesla-live-sync.py storage_allocation.py storage_resize.py \
-            exfat_volume.py image_media.py \
+            exfat_volume.py image_media.py vpu_codec.py \
             version.json install.sh uninstall.sh; do
     cp -p "$root/$file" "$pkg/$file"
 done
 cp -p "$root"/scripts/* "$pkg/scripts/"
+cp -a "$root"/vpu-runtime "$pkg/vpu-runtime"
 cp -p "$root"/openwrt/init.d/* "$pkg/openwrt/init.d/"
 cp -p "$root"/vendor/ffmpeg/*.tar.xz "$pkg/vendor/ffmpeg/"
+chmod 755 "$pkg"/scripts/*.py "$pkg"/scripts/*.sh "$pkg"/vpu-runtime/bin/*
 
 # ---- 便携 CPython（aarch64 musl，自带标准库，仅依赖系统 musl 加载器）----
 rm -rf "$stage/pbs" && mkdir -p "$stage/pbs"

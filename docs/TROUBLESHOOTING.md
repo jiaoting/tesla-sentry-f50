@@ -320,31 +320,31 @@ cat /etc/tesla-sentry.conf
 
 检查是否有多个播放、导出或手动转码请求同时排队，以及设备温度是否持续偏高。不要同时提高 `TSF_PART_THREADS`、`TSF_TR_THREADS` 和媒体并发来“加速”，这更容易导致内存压力、温控降档或重启。
 
-### 7.4 为什么硬件编码（VPU）不可用
+### 7.4 硬件编码（VPU）不可用
 
-F50 上 `h264_v4l2m2m` 能否工作取决于内核，不取决于 FFmpeg。mu300-linux 7.3.1 基线没有可用的 VPU 编码驱动，因此换 FFmpeg、补 `/dev/video*` 节点或 `modprobe` 都不会让硬件编码出现。
+F50 的硬件编码**不走 V4L2 M2M**。`h264_v4l2m2m` 需要 `CONFIG_MEDIA_PLATFORM_SUPPORT` 与平台驱动，而 mu300-linux 7.3.1 基线没有编入；设备实际使用的是 SPRD 私有 VPU：`vpu.ko`、`sprd-ion.ko`、`sprd-vpu-pw-domain.ko`，生成 `/dev/sprd_vsp`、`/dev/vpu_enc0/1`，再由 `/opt/mu300/android` chroot 内的 `vpu_transcode` 调用。
 
 先在设备上确认：
 
 ```sh
 uname -r
-grep -i video4linux /proc/devices
-ls -l /dev/video* 2>/dev/null
-ls /sys/class/video4linux 2>/dev/null
-ffmpeg -hide_banner -encoders | grep -E 'h264_v4l2m2m|libx264'
-python3 /opt/tesla-sentry/scripts/tsf-transcode-bench.py <一段录像> --no-metrics
+ls -l /dev/sprd_vsp /dev/vpu_enc0 /dev/vpu_enc1 /dev/ion 2>/dev/null
+lsmod | grep -E 'vpu|sprd_ion|unisoc_iommu|apsys_dvfs'
+ls -l /opt/tesla-sentry/vpu-runtime/ko /opt/tesla-sentry/vpu-runtime/bin 2>/dev/null
+ls -l /opt/mu300/android/opt/vpu-runtime 2>/dev/null | head
+VPU_RUNTIME_DIR=/opt/tesla-sentry/vpu-runtime VPU_ENABLE_BBR=0 sh /opt/tesla-sentry/scripts/vpu-load.sh; echo rc=$?
+python3 -c "import sys; sys.path.insert(0,'/opt/tesla-sentry'); import vpu_codec; print(vpu_codec.probe(auto_load=True))"
 ```
 
-已核实的原因（发布内核包与上游 7.3.1 源码检查）：
+排查顺序：
 
-- mu300-linux 7.3.1 发布包的 `kernel.config` 中 `# CONFIG_MEDIA_PLATFORM_SUPPORT is not set`，只保留 USB 摄像头/DVB 等 V4L2 能力；`drivers/media/platform` 下的平台驱动没有编入，`v4l2-mem2mem` 没有设备可以绑定。
-- 上游 7.3.1 没有 Unisoc/Sprd VPU 驱动：`drivers/media/platform/verisilicon` 只匹配 Rockchip、NXP、Allwinner、Microchip、ST 等 compatible；`arch/arm64/boot/dts/sprd/ums9620.dtsi` 也没有 video-codec 节点。
-- 厂商 Android 固件里的 `/dev/vpu_enc0`、`/dev/vpu_enc1` 是私有字符设备（`ueventd.rc` 中归 camera 组），不是 V4L2 M2M 节点；mu300-linux 的 Linux 内核包也没有提供对应驱动。
-- mu300-linux 7.3.1 内核包中没有 VPU 固件或固件加载请求；驱动本身缺失，单独装固件也无处加载。
+- 内核版本不是 `5.4.254-gb50db5b6224c` 时，`vpu.ko` 的 vermagic 对不上，`insmod` 会直接失败；此时只能回退 CPU，或为该内核重新编译模块。
+- 缺少 `unisoc-iommu` / `apsys-dvfs` 时，先确认 `/lib/modules/$(uname -r)` 里有对应的原厂模块；`vpu-load.sh` 会按顺序加载。
+- 节点存在但 chroot 内没有 `/opt/vpu-runtime/vpu_transcode` 或 OMX/ion 库时，`vpu-load.sh` 会从应用目录同步过去；权限不足会导致编码进程打不开节点。
+- 设置页显示「VPU 不可用」时先看原因字段：内核不匹配、未安装 runtime、节点/chroot 不完整或模块加载失败。任何一步失败都会自动走 CPU，不影响播放与导出。
+- 用文件 fd 方式跨 chroot 读取宿主录像；如果手动测试 `vpu_transcode` 时宿主路径不可见，属于正常现象，应通过 `--in-fd` / `--out-dir-fd` 传入。
 
-结论：F50 + mu300-linux 7.3.1 上硬件 H.264 编码在系统层面不存在。`tsf-transcode-bench.py` 会列出 `h264_v4l2m2m`，但 VPU 一栏失败是预期结果，不是参数问题。要继续使用硬件编码，需要先有 sprd VPU 的 V4L2 M2M 内核驱动（以及 DT/IOMMU/时钟/电源支持），或回到厂商 Android 固件及其私有用户态；这两条都不在当前项目的交付物中。
-
-已验证：上述内核配置、驱动源码和模块清单来自 mu300-linux 7.3.1 发布包与上游源码检查，并与 2026.12.03 的设备实测一致（`/proc/devices` 无 video4linux、0 个 video 节点）。待上机：如果将来换用带 V4L2 M2M 编码节点的内核，先用 bench 脚本确认节点具备 `M2M` 能力并真的能出帧，再考虑替换 CPU 编码。
+已验证（2026-12-05，设备内核 `5.4.254-gb50db5b6224c`）：模块 vermagic 一致，自动加载后节点与 dmesg probe 正常；H.264/H.265 全片与 1 秒预览分片均能硬件编码，6 路并发预览稳定，温度约 46°C。若换用其他内核或缺失厂商运行时，硬件路径会自动回退 CPU 软编。
 
 ## 8. 播放黑屏、只有声音、卡顿或进度异常
 

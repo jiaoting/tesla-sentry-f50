@@ -183,6 +183,12 @@ except ImportError:
     exfat_volume = None
     image_media = None
 
+# F50 VPU 硬编运行时: 缺失或内核不匹配时自动回退 CPU，不影响已有功能
+try:
+    import vpu_codec
+except ImportError:
+    vpu_codec = None
+
 # ---- 配置加载兜底 ----
 # OpenWrt procd 不会把 init.d 脚本里 export 的变量传给服务进程 (实测 /proc/PID/environ 为空),
 # 其他服务管理器可能全量注入 EnvironmentFile —— 行为不一致会让"照 README 改 conf 不生效"。
@@ -1103,7 +1109,7 @@ OTA_STAGE = "/tmp/tsf-ota-stage"
 OTA_MOD_BAK = os.path.join(os.path.dirname(OTA_BACKUP) or ".", "ota-prev-modules")
 # 已知本地模块 (源码解析的兜底; version.json 里带 files 字段时以清单为准)
 OTA_KNOWN_MODULES = ("storage_allocation.py", "storage_resize.py",
-                     "exfat_volume.py", "image_media.py")
+                     "exfat_volume.py", "image_media.py", "vpu_codec.py")
 
 
 def _ota_dirs():
@@ -2142,8 +2148,8 @@ PREWARM_FIELDS = {
 }
 
 # ---- 视频编解码 / 功耗档位 ----
-# 四档都在本基线（mu300-linux 7.3.1 / 5.4 无 SPRD VPU 驱动）下走 CPU 软编，
-# 区别是线程数、编码 preset、最高清晰度与是否允许软编 H.265：
+# 检测到 T760 VPU（vpu-runtime + /dev/vpu_enc*）时优先走硬件编码；否则四档都走 CPU 软编。
+# 四档区别是线程数、编码 preset、最高清晰度与是否允许软编 H.265：
 #   performance 性能最强：8 线程分片 / 6 线程整段，ultrafast，允许 720p 与软编 H.265
 #   balanced    均衡推荐：6 / 4 线程，superfast，允许 720p（默认）
 #   cool        温度最低：2 / 2 线程，veryfast，720p 自动降到 480p
@@ -3041,7 +3047,7 @@ HTML = r"""<!DOCTYPE html>
     <pre id="storage-diag-out" style="display:none;white-space:pre-wrap;word-break:break-all;font-size:11.5px;line-height:1.45;margin:10px 0 0;padding:10px;border-radius:8px;background:var(--panel2);border:1px solid var(--line);max-height:340px;overflow:auto"></pre></section>
   </div>
   <div id="tab-codec" style="display:none">
-    <div class="hint">四档功耗与画质按设备温度与算力取舍，保存后立即生效。本基线（mu300-linux 7.3.1 / 5.4）没有 SPRD VPU 驱动，硬件编解码不可用，四档均在 CPU 软编内运行；以后内核补齐 VPU 与 ion/OMX 运行库后，同一套设置可直接切到硬编。</div>
+    <div class="hint">四档功耗与画质按设备温度与算力取舍，保存后立即生效。检测到 T760 VPU 时自动走硬件编解码（内核模块与 chroot 运行时会自动加载）；「纯软解」档强制 CPU，便于排查兼容性。无 VPU、内核不匹配或加载失败时自动回退 CPU 软编，温控始终优先。</div>
     <section class="storage-quota">
       <h3>功耗与画质档位</h3>
       <div id="codec-profiles" class="codec-profiles"></div>
@@ -6786,10 +6792,17 @@ def log_report():
         ov.append("ffmpeg: 已找到 %s%s" % (FFMPEG_BIN, ("；缺少 " + issue) if issue else "；组件完整"))
     else:
         ov.append("ffmpeg: 未找到（%s），缩略图与转码不可用" % FFMPEG_BIN)
+    hw_vpu = False
+    if vpu_codec is not None:
+        try:
+            # 概览页只读缓存状态，不在这里触发模块加载，避免拖慢首页。
+            hw_vpu = bool(vpu_codec.probe(auto_load=False).get("available"))
+        except Exception:
+            hw_vpu = False
     ov.append("转码能力: HEVC 解码=%s / H.264 编码=%s / 硬件编码=%s" % (
         "有" if caps.get("hevc") else "无",
         "有" if caps.get("x264") else "无",
-        "有" if caps.get("v4l2") else "无"))
+        "VPU 可用" if hw_vpu else "VPU 不可用"))
     ov.append("温度: %s / CPU: %s / 内存: %s" % (
         ("%s°C" % st["cpu_temp"]) if st.get("cpu_temp") is not None else "未知",
         ("%s%%" % st["cpu_pct"]) if st.get("cpu_pct") is not None else "未知",
@@ -6991,11 +7004,19 @@ def video_requested_codec():
 
 
 def video_hardware_status():
-    """判断本机是否存在可用的 VPU 设备节点。
-
-    本基线（mu300-linux 7.3.1 / 5.4）没有 SPRD VPU 内核模块，通常立即返回不可用。
-    这里只做只读探测，不尝试加载未知模块：未验证的内核模块 probe 失败会拖慢启动，
-    甚至让 USB/网络看门狗一起超时。"""
+    """VPU 运行时探测：优先使用本机 T760 硬编（vpu-runtime + chroot），
+    失败时保留原来的设备节点/FFmpeg 探测结论。"""
+    if vpu_codec is not None:
+        try:
+            st = vpu_codec.probe(auto_load=True)
+            return {"available": bool(st.get("available")),
+                    "detected": bool(st.get("nodes")),
+                    "reason": st.get("reason") or ("SPRD VPU 硬编可用" if st.get("available") else "VPU 不可用"),
+                    "kernel": st.get("kernel"), "expected_kernel": st.get("expected_kernel"),
+                    "nodes": st.get("nodes") or [], "engine": "vpu_transcode"}
+        except Exception as exc:  # 硬编探测失败不能影响设置页
+            return {"available": False, "detected": False,
+                    "reason": "VPU 探测异常：%s" % exc, "nodes": [], "engine": "cpu"}
     now = time.monotonic()
     if _VIDEO_HW["v"] is not None and now - _VIDEO_HW["t"] < 30:
         return _VIDEO_HW["v"]
@@ -7006,7 +7027,7 @@ def video_hardware_status():
     caps = ffmpeg_capabilities()
     if not nodes:
         status = {"available": False, "detected": False,
-                  "reason": "本基线内核没有 SPRD VPU 设备节点（/dev/sprd_vsp、/dev/vpu_enc*），"
+                  "reason": "没有可用的 SPRD VPU 设备节点（/dev/sprd_vsp、/dev/vpu_enc*），"
                             "硬件编解码不可用；四档均走 CPU 软编。",
                   "nodes": [], "extra_nodes": extras, "video_nodes": len(videos),
                   "ffmpeg_v4l2": bool(caps.get("v4l2"))}
@@ -7017,8 +7038,8 @@ def video_hardware_status():
                   "ffmpeg_v4l2": False}
     else:
         status = {"available": False, "detected": True,
-                  "reason": "检测到 VPU 节点与 V4L2 M2M 编码器；本发布版仍使用 libx264 软编，"
-                            "待驱动与固件完整验证后再启用硬编。",
+                  "reason": "检测到 VPU 节点与 V4L2 M2M 编码器；当前仍使用 libx264 软编，"
+                            "未启用未经验证的硬编分支。",
                   "nodes": nodes, "extra_nodes": extras, "video_nodes": len(videos),
                   "ffmpeg_v4l2": True}
     _VIDEO_HW.update(t=now, v=status)
@@ -7026,11 +7047,17 @@ def video_hardware_status():
 
 
 def video_effective_codec():
-    """实际输出编码。H.265 只在可软编且处于性能最强档时启用，
-    其余环境平滑回退 H.264，避免没有硬编时把设备跑热、或浏览器无法播放。"""
+    """实际输出编码。H.265 优先走 VPU；没有硬编时只在「性能最强」档允许
+    libx265 软编，其余环境平滑回退 H.264，避免把设备跑热或浏览器播不了。"""
     requested = video_requested_codec()
     if requested != "h265":
         return "h264"
+    if vpu_codec is not None:
+        try:
+            if vpu_codec.available(auto_load=True):
+                return "h265"
+        except Exception:
+            pass
     caps = ffmpeg_capabilities()
     profile = VIDEO_PROFILE_TABLE[video_power_profile()]
     if not caps.get("x265"):
@@ -7049,7 +7076,7 @@ def video_codec_fallback():
     if not caps.get("x265"):
         return "当前 FFmpeg 不含 libx265，已自动回退 H.264"
     if not profile["allow_soft_h265"]:
-        return "本基线无 VPU 硬编；软编 H.265 仅在「性能最强」档启用，已自动回退 H.264"
+        return "当前没有可用的 VPU 硬编；软编 H.265 仅在「性能最强」档启用，已自动回退 H.264"
     return ""
 
 
@@ -14114,6 +14141,53 @@ def run_variant(cmd, wanted, jobs=None, key=None, preferred=None, hd_preview=Fal
             proc.wait()
 
 
+def _transcode_variant_vpu(fp, qv, out, wanted=None, jobs=None):
+    """Full-clip variant via T760 VPU; keep the original AAC track."""
+    if vpu_codec is None or video_power_profile() == "sw":
+        return False
+    try:
+        if not vpu_codec.available(auto_load=True):
+            return False
+    except Exception:
+        return False
+    qv_enc = video_profile_quality(qv)
+    w, h, kbps = RES_SCALE[qv_enc]
+    media_in = _media_input(fp)
+    tmp = out + ".%d_%d.vputmp" % (os.getpid(), threading.get_ident())
+    error_file = out + ".vpu.err"
+    cmd = vpu_codec.build_transcode_cmd(media_in, tmp, w, h, 24, kbps,
+                                       video_effective_codec(), transport="mp4",
+                                       audio_from=media_in)
+    if not cmd:
+        return False
+    transcode_note(fp, qv, state="running", percent=5, error="")
+    try:
+        # 全片变体不走 CPU 线程亲和性/温控降档逻辑: VPU 占用的是独立硬件单元。
+        # 用局部 handle 登记进程, 避免和预览分片共用 _active_part_proc 互相抢占。
+        ok = _run_vpu_cmd(cmd, (lambda: wanted() if wanted else True), error_file,
+                          handle=[None])
+        if ok and os.path.isfile(tmp) and os.path.getsize(tmp) > 0:
+            os.replace(tmp, out)
+            transcode_note(fp, qv, state="ready", percent=100, error="")
+            return True
+        detail = ""
+        try:
+            with open(error_file, "rb") as stream:
+                lines = stream.read()[-400:].decode("utf-8", "ignore").strip().splitlines()
+            detail = (lines[-1] if lines else "").strip()
+        except OSError:
+            pass
+        if detail:
+            PREVIEW_ERROR[0] = detail
+        return False
+    finally:
+        for path in (tmp, error_file):
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+
+
 def get_variant(fp, qv, slot=True, wanted=None, jobs=None):
     """返回 qv 清晰度的缓存文件路径; 没有就排队转码一份 (最多2个并发), 失败回退原文件。
     slot=False 表示调用方自己已持有 Q_SEM 名额 (后台预热用, 免得跟用户请求抢两个槽)"""
@@ -14143,6 +14217,8 @@ def get_variant(fp, qv, slot=True, wanted=None, jobs=None):
         if not preview_memory_available():
             transcode_note(fp, qv, state="cooling", error="内存不足，等待其他任务结束")
             return fp
+        if _transcode_variant_vpu(fp, qv, out, wanted=wanted, jobs=jobs):
+            return out
         qv_enc = video_profile_quality(qv)
         w, h, kbps = RES_SCALE[qv_enc]
         tmp = out + ".%d_%d.tmp" % (os.getpid(), threading.get_ident())
@@ -14421,8 +14497,104 @@ def _preempt_active_part():
                 pass
 
 
+def _run_vpu_cmd(cmd, connected, err_path, handle=None):
+    """Run one VPU transcode with the same preemption contract as CPU ffmpeg."""
+    proc = None
+    active = handle if handle is not None else _active_part_proc
+    try:
+        with open(err_path, "wb") as err_file:
+            proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                    stderr=err_file, start_new_session=True)
+            with _active_part_lock:
+                active[0] = proc
+            deadline = time.monotonic() + 45
+            while proc.poll() is None:
+                if time.monotonic() > deadline or not connected():
+                    proc.kill()
+                    break
+                time.sleep(.05)
+            return proc.wait() == 0
+    except OSError:
+        return False
+    finally:
+        with _active_part_lock:
+            if proc is not None and active[0] is proc:
+                active[0] = None
+
+
+def _encode_preview_parts_vpu(fp, quality, prefix, index, duration, transport, ahead,
+                              connected, warm=False, startup_boost=False, bulk=False):
+    """Try the T760 VPU for this part batch; return True only if the batch is handled."""
+    if vpu_codec is None or video_power_profile() == "sw":
+        return False
+    try:
+        if not vpu_codec.available(auto_load=True):
+            return False
+    except Exception:
+        return False
+    seconds = PREVIEW_PART_SECONDS
+    end = max(1, math.ceil((duration - .08) / seconds))
+    enc_quality = video_profile_quality(quality)
+    width, height, bitrate = RES_SCALE[enc_quality]
+    codec = video_effective_codec()
+    if startup_boost:
+        batch_size = 3
+    elif warm:
+        batch_size = 4
+    elif bulk:
+        batch_size = 8
+    else:
+        batch_size = 6
+    count = min(batch_size if (ahead or warm) else 1, end - index)
+    for step in range(1, count):
+        if os.path.isfile("%s%d.%s" % (prefix, index + step, transport)):
+            count = step
+            break
+    media_in = _media_input(fp)
+    progress_key = os.path.basename(_variant_path(fp, quality))
+    progress_key = progress_key[:-4] if progress_key.endswith(".mp4") else progress_key
+    done_any = False
+    for part in range(index, index + count):
+        if not connected():
+            return done_any
+        length = duration - part * seconds if part + 1 == end else seconds
+        tmp = prefix + "%d-%d-%d.vputmp" % (os.getpid(), threading.get_ident(), part)
+        cmd = vpu_codec.build_transcode_cmd(
+            media_in, tmp, width, height, 24, bitrate, codec,
+            ss=part * seconds, dur=length, transport=transport)
+        if not cmd:
+            return done_any
+        err_path = prefix + "%d-%d-%d.vpuerr" % (os.getpid(), threading.get_ident(), part)
+        try:
+            ok = _run_vpu_cmd(cmd, connected, err_path)
+            if ok and os.path.isfile(tmp) and os.path.getsize(tmp):
+                os.replace(tmp, "%s%d.%s" % (prefix, part, transport))
+                done_any = True
+                percent = int(max(1, min(99, (part + 1) * seconds / max(duration, .1) * 100)))
+                with PART_PROGRESS_LOCK:
+                    PART_PROGRESS[progress_key] = (percent, time.time())
+            else:
+                try:
+                    with open(err_path, "rb") as stream:
+                        lines = stream.read()[-600:].decode("utf-8", "ignore").strip().splitlines()
+                    PREVIEW_ERROR[0] = (lines[-1] if lines else "VPU 转码失败").strip()
+                except OSError:
+                    PREVIEW_ERROR[0] = "VPU 转码失败"
+                return False
+        finally:
+            for path in (tmp, err_path):
+                try:
+                    os.unlink(path)
+                except OSError:
+                    pass
+    return done_any
+
+
 def _encode_preview_parts(fp, quality, prefix, index, duration, transport, ahead, connected, warm=False,
                           startup_boost=False, bulk=False):
+    if _encode_preview_parts_vpu(fp, quality, prefix, index, duration, transport, ahead, connected,
+                                 warm=warm, startup_boost=startup_boost, bulk=bulk):
+        return
     seconds = PREVIEW_PART_SECONDS
     end = max(1, math.ceil((duration - .08) / seconds))
     enc_quality = video_profile_quality(quality)
@@ -18787,6 +18959,9 @@ if __name__ == "__main__":
         print("WARN: ffmpeg/ffprobe 不可用 (%s / %s): 缩略图与清晰度转码会失效, "
               "请重跑 install.sh apply 自动安装并配置 FFmpeg" % (FFMPEG_BIN, FFPROBE_BIN), flush=True)
     threading.Thread(target=_ffmpeg_reconcile_after_ota, daemon=True, name="ffmpeg-ota-reconcile").start()
+    if vpu_codec is not None:
+        # 后台加载 VPU 模块并同步 chroot，不阻塞网页；失败时转码自动走 CPU。
+        threading.Thread(target=vpu_codec.warmup, daemon=True, name="vpu-warmup").start()
     # 升级 boot guard 已去掉: OTA 重启用 execv 原地替换, 新版本代码直接跑起来,
     # 如果 import 失败/启动崩掉, 进程会自然退出, procd respawn 是天然安全网。
     # 启动自愈: 若上次退出时镜像仍处于管理挂载状态, 恢复导出。

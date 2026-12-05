@@ -33,17 +33,19 @@ app="$stage/root/usr/share/tesla-sentry"
 mkdir -p "$app/scripts" "$app/openwrt/init.d" "$app/vendor/ffmpeg"
 
 for file in sentry-viewer.py tesla-live-sync.py storage_allocation.py storage_resize.py \
-            exfat_volume.py image_media.py \
+            exfat_volume.py image_media.py vpu_codec.py \
             version.json install.sh uninstall.sh; do
     cp -p "$root/$file" "$app/$file"
 done
 cp -p "$root"/scripts/* "$app/scripts/"
+cp -a "$root"/vpu-runtime "$app/vpu-runtime"
 cp -p "$root"/openwrt/init.d/* "$app/openwrt/init.d/"
 cp -p "$root"/vendor/ffmpeg/*.tar.xz "$app/vendor/ffmpeg/"
 
 # 安装入口与辅助脚本必须可执行；其余文件保持仓库权限。
 chmod 755 "$app/install.sh" "$app/uninstall.sh"
 chmod 755 "$app"/scripts/*.py "$app"/scripts/*.sh
+chmod 755 "$app"/vpu-runtime/bin/*
 chmod 755 "$app"/openwrt/init.d/*
 
 chown -R 0:0 "$stage/root"
