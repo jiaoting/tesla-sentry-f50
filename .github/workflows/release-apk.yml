@@ -1,10 +1,13 @@
 name: Release OpenWrt packages
 
 on:
+  push:
+    tags:
+      - 'v*'
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (for example v2026.12.05.012)'
+        description: 'Release tag (for example v2026.12.05.013)'
         required: true
 
 permissions:
