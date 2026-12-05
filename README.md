@@ -119,16 +119,30 @@ sudo ./install.sh check
 
 ### 2. Release 安装（OpenWrt 25.12+）
 
-每个版本的 GitHub Release 提供两个独立资产：
+每个版本的 GitHub Release 提供四个独立资产：
 
-- `tesla-sentry-f50-<version>.apk`：可直接安装的 apk，依赖由固件软件源解析（需要网络或已提前装好依赖）。
+- `tesla-sentry-f50-<version>.apk`：已签名的 apk，依赖由固件软件源解析（需要网络或已提前装好依赖）。
 - `tesla-sentry-f50-offline-<version>.zip`：离线安装包，自带 aarch64 Python、FFmpeg/ffprobe、磁盘工具、字体和证书；安装过程不访问网络、不执行 `git fetch`，也不调用 `apk`/`opkg`。
+- `tesla-sentry-f50-apk-key.pem`：APK 签名公钥。
+- `install-apk.sh`：首次安装辅助脚本。
 
-在线安装 apk：
+首次安装需要建立信任（任选其一）：
 
 ```sh
+# 把 install-apk.sh 和 apk 放在同一目录
+sudo sh install-apk.sh
+
+# 或手动安装；包内会自动写入 /etc/apk/keys/tesla-sentry-f50.pem
 sudo apk add --allow-untrusted ./tesla-sentry-f50-<version>.apk
 ```
+
+安装过一次后，本机已信任项目 APK 公钥；后续版本可直接安装或通过网页上传，不需要 `--allow-untrusted`：
+
+```sh
+sudo apk add ./tesla-sentry-f50-<new-version>.apk
+```
+
+APK 使用项目签名密钥，公钥指纹见 `apk-key.pem`；私钥只保存在发布环境（GitHub Actions Secret `APK_SIGN_KEY`），不会进入仓库。
 
 离线安装（设备连不上网络时）：
 
@@ -440,17 +454,34 @@ iOS 原生全屏及元素全屏的系统手势会在放大后平移时退出。�
 apk 使用 APKv3 格式，需要 Linux 主机和 apk-tools v3（例如 Alpine 3.23+，提供 `apk mkpkg`）；离线包还需要 aarch64 构建环境：
 
 ```sh
-# 在线 apk
-sudo ./openwrt/build-apk.sh
+# 发布包必须签名：APK_SIGN_KEY 指向 PEM 私钥
+sudo APK_SIGN_KEY="$HOME/.config/tesla-sentry/apk-signing-key.pem" ./openwrt/build-apk.sh
 
 # 离线安装包（构建时下载固定版本的便携 Python 与 Noto Sans SC，安装时完全离线）
-sudo ./openwrt/build-offline.sh
+sudo APK_SIGN_KEY="$HOME/.config/tesla-sentry/apk-signing-key.pem" ./openwrt/build-offline.sh
 ```
+
+CI 从 GitHub Actions Secret `APK_SIGN_KEY` 读取私钥；缺失时发布会直接失败，避免再次产出未签名包。公钥会随包安装到 `/etc/apk/keys/tesla-sentry-f50.pem`。仅在本地调试时才可用 `APK_ALLOW_UNSIGNED=1` 构建未签名 apk。
 
 产物在 `dist/`：
 
 - `tesla-sentry-f50-<version>.apk`
 - `tesla-sentry-f50-offline-<version>.zip`：解压后执行 `sudo ./install.sh`，不依赖 git 或在线下载
+- `tesla-sentry-f50-apk-key.pem`、`install-apk.sh`：首次安装与校验用
+
+首次配置发布签名密钥（只需一次，之后所有版本复用）：
+
+```sh
+mkdir -p ~/.config/tesla-sentry
+umask 077
+openssl genrsa -out ~/.config/tesla-sentry/apk-signing-key.pem 4096
+
+# 将私钥完整内容（含 BEGIN/END 行）保存为 GitHub Actions Secret：
+# Settings → Secrets and variables → Actions → New repository secret
+# 名称：APK_SIGN_KEY
+```
+
+构建时公钥会从私钥自动推导，随包写入 `/etc/apk/keys/tesla-sentry-f50.pem`，并作为 release 资产 `tesla-sentry-f50-apk-key.pem` 发布。私钥不要提交到仓库；请离线备份，丢失后需要生成新密钥并让设备重新执行一次 `--allow-untrusted` 安装。
 
 推送 `v*` 标签时，`.github/workflows/release-apk.yml` 会在 arm64 Alpine 容器里重新构建，并把 apk 与离线 zip 作为两个独立资产发布到 GitHub Release；重复推送同一标签会先清空旧资产再上传。
 

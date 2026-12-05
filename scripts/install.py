@@ -423,6 +423,9 @@ class Installer:
                   for name in ('sentry-viewer.py', 'tesla-live-sync.py', 'storage_allocation.py',
                                'storage_resize.py', 'exfat_volume.py', 'image_media.py', 'vpu_codec.py')}
         result[APP + '/version.json'] = self.source / 'version.json'
+        apk_key = self.source / 'apk-key.pem'
+        if apk_key.is_file():
+            result[APP + '/apk-key.pem'] = apk_key
         package = ffmpeg_package(self.source)
         if package:
             result[APP + '/' + package['path']] = self.source / package['path']
@@ -435,6 +438,22 @@ class Installer:
         result.update({'/etc/init.d/' + name: self.source / 'openwrt/init.d' / name
                        for name in SERVICES})
         return result
+
+    def install_apk_key(self):
+        """安装 APK 信任公钥，后续 apk add / 网页上传无需 --allow-untrusted。"""
+        key = self.source / 'apk-key.pem'
+        if not key.is_file():
+            return
+        content = key.read_text(encoding='utf-8')
+        target = self.path('/etc/apk/keys/tesla-sentry-f50.pem')
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if target.is_file() and target.read_text(encoding='utf-8', errors='replace') == content:
+                return
+            self._replace_file(target, content, 0o644)
+            print('已安装 APK 信任公钥: %s' % target, flush=True)
+        except OSError as exc:
+            print('警告: 无法安装 APK 信任公钥 (%s): %s' % (target, exc), flush=True)
 
     def source_hashes(self):
         return {dest: file_sha256(src) for dest, src in self.payload().items()}
@@ -1254,6 +1273,7 @@ class Installer:
                 created.append(self.path(self.data_home))
             app_stage.rename(self.path(APP))
             created.append(self.path(APP))
+            self.install_apk_key()
             # Exclusive creates protect against unexpected files appearing after preflight.
             for dest, src in self.payload().items():
                 if dest.startswith('/etc/init.d/'):
@@ -1411,6 +1431,7 @@ class Installer:
                 backup.rename(app)
                 raise
             swapped = True
+            self.install_apk_key()
             for dest, src in self.payload().items():
                 if dest.startswith('/etc/init.d/'):
                     self._replace_file(self.path(dest), src.read_text(encoding='utf-8'), 0o755)

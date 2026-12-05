@@ -26,13 +26,26 @@ jobs:
         with:
           platforms: arm64
 
+      - name: Prepare APK signing key
+        env:
+          APK_SIGN_KEY_PEM: ${{ secrets.APK_SIGN_KEY }}
+        run: |
+          if [ -z "$APK_SIGN_KEY_PEM" ]; then
+            echo "::error::缺少仓库 Secret APK_SIGN_KEY，无法签名 APK；请在 Settings → Secrets and variables → Actions 添加 PEM 私钥"
+            exit 1
+          fi
+          umask 077
+          printf '%s\n' "$APK_SIGN_KEY_PEM" | sed 's/\r$//' > "$RUNNER_TEMP/apk-signing-key.pem"
+
       - name: Build apk and offline package
         run: |
           docker run --rm --platform linux/arm64 \
             -v "$GITHUB_WORKSPACE:/work" \
+            -v "$RUNNER_TEMP/apk-signing-key.pem:/run/apk-signing-key.pem:ro" \
+            -e APK_SIGN_KEY=/run/apk-signing-key.pem \
             -w /work \
             alpine:3.23 \
-            sh -c 'apk add --no-cache curl ca-certificates blkid e2fsprogs flock losetup xz &&
+            sh -c 'apk add --no-cache curl ca-certificates blkid e2fsprogs flock losetup xz openssl &&
                    sh openwrt/build-apk.sh &&
                    sh openwrt/build-offline.sh'
 
@@ -57,5 +70,7 @@ jobs:
           files: |
             dist/tesla-sentry-f50-*.apk
             dist/tesla-sentry-f50-offline-*.zip
+            dist/tesla-sentry-f50-apk-key.pem
+            dist/install-apk.sh
           fail_on_unmatched_files: true
           generate_release_notes: true

@@ -1,5 +1,5 @@
 {
-  "version": "2026.12.05.011",
+  "version": "2026.12.05.012",
   "date": "2026-12-05",
   "files": [
     "storage_allocation.py",
@@ -18,6 +18,10 @@
     "source_url": "https://johnvansickle.com/ffmpeg/releases/ffmpeg-7.0.2-arm64-static.tar.xz"
   },
   "notes": [
+    "APK 签名修复：发布包改用项目 RSA 签名，首次安装写入 /etc/apk/keys/tesla-sentry-f50.pem；之后 apk add 与网页上传不再报 UNTRUSTED signature",
+    "发布流程强制签名：CI 从 Actions Secret APK_SIGN_KEY 读取私钥，缺失直接失败；离线包同步携带公钥，install.py 安装时写入 /etc/apk/keys",
+    "签名公钥随 Release 提供 tesla-sentry-f50-apk-key.pem 与 install-apk.sh；首次安装用 --allow-untrusted 建立信任，后续版本可直接安装",
+    "—— 2026.12.05.011 ——",
     "T760 硬编上线：随安装包携带 SentryPod vpu-runtime 与 vpu-load.sh；实测 5.4.254 内核 vermagic 与 SPRD VPU 模块一致，开机/升级后自动加载并同步 chroot 设备节点，无需重刷内核",
     "预览 1 秒分片与整段变体优先走 VPU 硬编（H.264/H.265），VPU 输出 MP4 后再用 ffmpeg 无损封装为 TS/MP4；失败时自动回退原有 CPU 软编，「纯软解」档强制 CPU",
     "H.265 硬编输出带 hvc1 标签；整段变体保留原片 AAC 音轨；预览 TS 用 output_ts_offset 保持全片时间轴",

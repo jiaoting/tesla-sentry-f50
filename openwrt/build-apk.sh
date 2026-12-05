@@ -26,8 +26,43 @@ apk mkpkg --help 2>&1 | grep -q 'apk mkpkg' || {
 version=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$root/version.json" | head -n 1)
 [ -n "$version" ] || { echo "无法从 version.json 读取版本号" >&2; exit 1; }
 
+sign_key="${APK_SIGN_KEY:-}"
+sign_pub="${APK_SIGN_PUBKEY:-}"
+if [ -z "$sign_key" ]; then
+    if [ "${APK_ALLOW_UNSIGNED:-0}" = "1" ]; then
+        echo "警告：未提供 APK_SIGN_KEY，产出未签名包（仅供本地调试，禁止发布）" >&2
+    else
+        echo "缺少 APK 签名私钥 APK_SIGN_KEY；发布包必须签名。本地调试可设 APK_ALLOW_UNSIGNED=1" >&2
+        exit 1
+    fi
+elif [ ! -f "$sign_key" ]; then
+    echo "APK_SIGN_KEY 文件不存在: $sign_key" >&2
+    exit 1
+fi
+
 stage=$(mktemp -d "${TMPDIR:-/tmp}/tsf-apk.XXXXXX") || exit 1
 trap 'rm -rf "$stage"' EXIT INT TERM
+
+# 签名公钥：优先使用 APK_SIGN_PUBKEY，否则从私钥推导。公钥会随包安装到
+# /etc/apk/keys/tesla-sentry-f50.pem，首次 --allow-untrusted 安装后设备即可校验后续签名包。
+if [ -n "$sign_key" ]; then
+    if [ -z "$sign_pub" ]; then
+        command -v openssl >/dev/null 2>&1 || {
+            echo "需要 openssl 从私钥推导公钥，或显式设置 APK_SIGN_PUBKEY" >&2
+            exit 1
+        }
+        if ! openssl pkey -in "$sign_key" -pubout -out "$stage/apk-key.pem" 2>/dev/null; then
+            openssl rsa -in "$sign_key" -pubout -out "$stage/apk-key.pem" 2>/dev/null || {
+                echo "无法从 APK_SIGN_KEY 推导公钥" >&2
+                exit 1
+            }
+        fi
+    else
+        [ -f "$sign_pub" ] || { echo "APK_SIGN_PUBKEY 文件不存在: $sign_pub" >&2; exit 1; }
+        cp "$sign_pub" "$stage/apk-key.pem"
+    fi
+    chmod 644 "$stage/apk-key.pem"
+fi
 
 app="$stage/root/usr/share/tesla-sentry"
 mkdir -p "$app/scripts" "$app/openwrt/init.d" "$app/vendor/ffmpeg"
@@ -41,6 +76,12 @@ cp -p "$root"/scripts/* "$app/scripts/"
 cp -a "$root"/vpu-runtime "$app/vpu-runtime"
 cp -p "$root"/openwrt/init.d/* "$app/openwrt/init.d/"
 cp -p "$root"/vendor/ffmpeg/*.tar.xz "$app/vendor/ffmpeg/"
+
+if [ -f "$stage/apk-key.pem" ]; then
+    cp -p "$stage/apk-key.pem" "$app/apk-key.pem"
+    mkdir -p "$stage/root/etc/apk/keys"
+    cp -p "$stage/apk-key.pem" "$stage/root/etc/apk/keys/tesla-sentry-f50.pem"
+fi
 
 # 安装入口与辅助脚本必须可执行；其余文件保持仓库权限。
 chmod 755 "$app/install.sh" "$app/uninstall.sh"
@@ -71,6 +112,17 @@ apk mkpkg \
     --files "$stage/root" \
     --output "$pkg"
 
+if [ -n "$sign_key" ]; then
+    echo "==> 签名 APKv3"
+    apk adbsign --allow-untrusted --sign-key "$sign_key" "$pkg"
+    mkdir -p "$stage/verify-keys"
+    cp "$stage/apk-key.pem" "$stage/verify-keys/tesla-sentry-f50.pem"
+    apk verify --keys-dir "$stage/verify-keys" "$pkg"
+    cp -p "$stage/apk-key.pem" "$root/dist/tesla-sentry-f50-apk-key.pem"
+fi
+cp -p "$root/openwrt/apk/install.sh" "$root/dist/install-apk.sh"
+chmod 755 "$root/dist/install-apk.sh"
+
 apk adbdump --allow-untrusted "$pkg" >/dev/null
 
 check="$stage/check"
@@ -83,6 +135,16 @@ for file in install.sh scripts/install.py openwrt/init.d/tesla-viewer \
         exit 1
     }
 done
+if [ -n "$sign_key" ]; then
+    [ -f "$check/usr/share/tesla-sentry/apk-key.pem" ] || {
+        echo "安装包缺少文件: apk-key.pem" >&2
+        exit 1
+    }
+    [ -f "$check/etc/apk/keys/tesla-sentry-f50.pem" ] || {
+        echo "安装包缺少信任公钥: etc/apk/keys/tesla-sentry-f50.pem" >&2
+        exit 1
+    }
+fi
 
 echo "==> 完成"
 ls -lh "$pkg"

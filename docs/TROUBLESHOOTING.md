@@ -483,6 +483,30 @@ grep -n "UPDATE_MAIN_BRANCH" install.sh
 
 回滚针对最近一次升级前的程序与配置备份，不等于恢复已删除录像。OTA 后新增脚本通常由后续清单维护；涉及 MU300 固件协调脚本时，首次启用仍需完整安装或按固件要求配套部署，不能只创建模式标记文件。
 
+### 12.1 APK 安装提示 `UNTRUSTED signature`
+
+OpenWrt 25.12 的 apk 默认只接受已信任公钥签名的包。出现：
+
+```
+ERROR: /tmp/upload.apk: UNTRUSTED signature
+```
+
+说明包未签名，或设备尚未导入项目公钥。处理方式：
+
+```sh
+# 首次安装：使用 release 里的 install-apk.sh，或手动允许未信任包
+sudo sh install-apk.sh
+# 或
+sudo apk add --allow-untrusted ./tesla-sentry-f50-<version>.apk
+
+# 安装后确认公钥已写入
+ls -l /etc/apk/keys/tesla-sentry-f50.pem
+```
+
+之后同密钥签名的版本可直接 `apk add` 或网页上传，不需要 `--allow-untrusted`。如果公钥缺失，也可以从 release 下载 `tesla-sentry-f50-apk-key.pem` 手动放入 `/etc/apk/keys/`（文件名任意，v3 按公钥身份匹配）。
+
+更换签名密钥后，旧设备需要重新用 `--allow-untrusted` 安装一次，让新公钥进入 `/etc/apk/keys`。
+
 ## 13. 设备过热、卡顿或自动重启
 
 先减少负载并改善散热：

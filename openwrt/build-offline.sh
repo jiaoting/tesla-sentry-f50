@@ -30,6 +30,19 @@ die() { echo "[ERROR] $*" >&2; exit 1; }
 version=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$root/version.json" | head -n 1)
 [ -n "$version" ] || die "无法从 version.json 读取版本号"
 
+# APK 信任公钥：分发时随包安装到 /etc/apk/keys，供后续 apk/网页上传校验签名。
+sign_key="${APK_SIGN_KEY:-}"
+sign_pub="${APK_SIGN_PUBKEY:-}"
+if [ -n "$sign_key" ]; then
+    [ -f "$sign_key" ] || die "APK_SIGN_KEY 文件不存在: $sign_key"
+elif [ -n "$sign_pub" ]; then
+    [ -f "$sign_pub" ] || die "APK_SIGN_PUBKEY 文件不存在: $sign_pub"
+elif [ -f "$root/openwrt/apk-key.pem" ]; then
+    sign_pub="$root/openwrt/apk-key.pem"
+else
+    die "缺少 APK 签名公钥：设置 APK_SIGN_KEY 或 APK_SIGN_PUBKEY"
+fi
+
 cache=${TSF_OFFLINE_CACHE:-/tmp/tsf-offline-cache}
 mkdir -p "$cache"
 
@@ -85,6 +98,20 @@ pkg="$stage/tesla-sentry-f50-offline-$version"
 runtime="$pkg/runtime"
 mkdir -p "$pkg/scripts" "$pkg/openwrt/init.d" "$pkg/vendor/ffmpeg" \
     "$runtime/bin" "$runtime/lib" "$runtime/fonts" "$runtime/certs" "$runtime/etc"
+
+if [ -n "$sign_pub" ]; then
+    cp "$sign_pub" "$stage/apk-key.pem"
+else
+    command -v openssl >/dev/null 2>&1 || die "需要 openssl 从 APK_SIGN_KEY 推导公钥"
+    if ! openssl pkey -in "$sign_key" -pubout -out "$stage/apk-key.pem" 2>/dev/null; then
+        openssl rsa -in "$sign_key" -pubout -out "$stage/apk-key.pem" 2>/dev/null ||
+            die "无法从 APK_SIGN_KEY 推导公钥"
+    fi
+fi
+chmod 644 "$stage/apk-key.pem"
+cp -p "$stage/apk-key.pem" "$pkg/apk-key.pem"
+mkdir -p "$root/dist"
+cp -p "$stage/apk-key.pem" "$root/dist/tesla-sentry-f50-apk-key.pem"
 
 for file in sentry-viewer.py tesla-live-sync.py storage_allocation.py storage_resize.py \
             exfat_volume.py image_media.py vpu_codec.py \
@@ -181,7 +208,7 @@ find "$runtime/bin" -type f -exec chmod 755 {} \;
 chmod 755 "$pkg/install.sh" "$pkg/uninstall.sh"
 chmod 755 "$pkg"/scripts/*.py "$pkg"/scripts/*.sh
 chmod 755 "$pkg"/openwrt/init.d/*
-chmod 644 "$runtime/fonts/NotoSansSC.ttf" "$runtime/certs/cacert.pem"
+chmod 644 "$runtime/fonts/NotoSansSC.ttf" "$runtime/certs/cacert.pem" "$pkg/apk-key.pem"
 
 # ---- 自检：Python 标准库、子进程重启、磁盘工具、四路合成、中文水印、H.264 ----
 export PYTHONDONTWRITEBYTECODE=1

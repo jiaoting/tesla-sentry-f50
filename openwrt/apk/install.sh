@@ -1,7 +1,10 @@
 #!/bin/sh
 # Tesla Cloud Sentry F50 - local apk installer for OpenWrt 25.12+.
 # Place this file next to tesla-sentry-f50-*.apk and run as root:
-#   sh install.sh
+#   sh install-apk.sh
+# First install uses --allow-untrusted and installs the project public key to
+# /etc/apk/keys/tesla-sentry-f50.pem; later signed packages can be installed or
+# uploaded without --allow-untrusted.
 # The apk post-install hook runs the regular project installer, which writes
 # /opt/tesla-sentry, /etc/tesla-sentry.conf, registers procd services and starts them.
 set -eu
@@ -26,6 +29,8 @@ done
 [ -n "$pkg" ] || { echo "未找到 $dir/tesla-sentry-f50-*.apk" >&2; exit 1; }
 
 echo "==> 安装 $pkg"
+echo "    首次安装使用 --allow-untrusted；包内会写入 /etc/apk/keys/tesla-sentry-f50.pem"
+echo "    之后同密钥签名的版本可直接 apk add 或网页上传安装"
 # 依赖从固件软件源解析；刷新失败时仍尝试用现有索引安装。
 apk update >/dev/null 2>&1 || true
 exec apk add --allow-untrusted "$pkg"
