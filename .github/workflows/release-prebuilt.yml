@@ -1,4 +1,4 @@
-name: Release prebuilt signed packages
+name: Release prebuilt offline installer
 
 on:
   push:
@@ -67,7 +67,6 @@ jobs:
           name: ${{ env.RELEASE_TAG }}
           target_commitish: ${{ env.RELEASE_COMMIT }}
           files: |
-            dist/tesla-sentry-f50-*.apk
-            dist/tesla-sentry-f50-offline-*.zip
+            dist/tesla-sentry-f50-offline-*.run
           fail_on_unmatched_files: true
           generate_release_notes: true

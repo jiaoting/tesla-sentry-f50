@@ -119,45 +119,21 @@ sudo ./install.sh check
 
 ### 2. Release 安装（OpenWrt 25.12+）
 
-每个版本的 GitHub Release 提供两个独立资产：
+每个版本的 GitHub Release 只提供一个资产：
 
-- `tesla-sentry-f50-<version>.apk`：已签名的 apk，依赖由固件软件源解析（需要网络或已提前装好依赖）。
-- `tesla-sentry-f50-offline-<version>.zip`：只含离线安装器 `tesla-sentry-f50-offline-<version>.run`，自带 aarch64 Python、FFmpeg/ffprobe、磁盘工具、字体和证书；安装过程不访问网络、不执行 `git fetch`，也不调用 `apk`/`opkg`。
-
-首次安装 apk 需要建立信任。如果要从网页直接上传，先导入公钥：
-
-```sh
-mkdir -p /etc/apk/keys
-wget -O /etc/apk/keys/tesla-sentry-f50.pem \
-  https://raw.githubusercontent.com/jiaoting/tesla-sentry-f50/dev/openwrt/apk-key.pem
-```
-
-或允许未信任包完成首次安装（包内会自动写入公钥）：
-
-```sh
-sudo apk add --allow-untrusted ./tesla-sentry-f50-<version>.apk
-```
-
-安装过一次后，本机已信任项目 APK 公钥；后续版本可直接安装或通过网页上传，不需要 `--allow-untrusted`：
-
-```sh
-sudo apk add ./tesla-sentry-f50-<new-version>.apk
-```
-
-APK 使用项目签名密钥，公钥在包内 `/etc/apk/keys/tesla-sentry-f50.pem`；私钥只保存在发布环境（GitHub Actions Secret `APK_SIGN_KEY`），不会进入仓库。
+- `tesla-sentry-f50-offline-<version>.run`：自解压离线安装器，自带 aarch64 Python、FFmpeg/ffprobe、磁盘工具、字体和证书；安装过程不访问网络、不执行 `git fetch`，也不调用 `apk`/`opkg`。
 
 离线安装（设备连不上网络时）：
 
 ```sh
-unzip tesla-sentry-f50-offline-<version>.zip
 sudo sh tesla-sentry-f50-offline-<version>.run
 ```
 
-三种方式都会先检查内核：不是 5.4 系列会直接中止并提示「硬件编码需要 5.4 内核」，不会留下半装文件。安装或升级完成后会自动启用 BBR（`tcp_bbr` + `bbr` 拥塞控制 + `fq`），并写入重启后仍生效的配置；内核缺少 bbr 模块时只提示，不影响安装。
+以上安装路径（源码、apk、离线包）都会先检查内核：不是 5.4 系列会直接中止并提示「硬件编码需要 5.4 内核」，不会留下半装文件。安装或升级完成后会自动启用 BBR（`tcp_bbr` + `bbr` 拥塞控制 + `fq`），并写入重启后仍生效的配置；内核缺少 bbr 模块时只提示，不影响安装。
 
-两种方式最终都会调用仓库原有的 `install.sh`/`scripts/install.py`，完成程序落盘、`/etc/tesla-sentry.conf` 配置、procd 服务注册并启动服务。安装逻辑与源码安装一致，不会自动格式化或挂载未准备的数据卡；需要 `--init-card` 时请使用下面的源码安装方式。
+离线安装与源码安装最终都会调用仓库原有的 `install.sh`/`scripts/install.py`，完成程序落盘、`/etc/tesla-sentry.conf` 配置、procd 服务注册并启动服务。安装逻辑与源码安装一致，不会自动格式化或挂载未准备的数据卡；需要 `--init-card` 时请使用下面的源码安装方式。
 
-apk 的运行时文件位于 `/usr/share/tesla-sentry`，安装器仍把程序放到 `/opt/tesla-sentry`。离线包会把约 200 MB 运行库复制到 `/opt/tesla-sentry/runtime`，请先确认 `/opt` 空间充足。
+离线包会把约 200 MB 运行库复制到 `/opt/tesla-sentry/runtime`，请先确认 `/opt` 空间充足。
 
 ### 3. 源码安装
 
@@ -454,38 +430,20 @@ iOS 原生全屏及元素全屏的系统手势会在放大后平移时退出。�
 
 ## 打包与发布
 
-apk 使用 APKv3 格式，需要 Linux 主机和 apk-tools v3（例如 Alpine 3.23+，提供 `apk mkpkg`）；离线包还需要 aarch64 构建环境：
+Release 只发布离线安装器 `.run`，构建需要 Linux aarch64 环境和 apk-tools（例如 Alpine 3.23+）：
 
 ```sh
-# 发布包必须签名：APK_SIGN_KEY 指向 PEM 私钥
-sudo APK_SIGN_KEY="$HOME/.config/tesla-sentry/apk-signing-key.pem" ./openwrt/build-apk.sh
-
-# 离线安装包（构建时下载固定版本的便携 Python 与 Noto Sans SC，安装时完全离线）
-sudo APK_SIGN_KEY="$HOME/.config/tesla-sentry/apk-signing-key.pem" ./openwrt/build-offline.sh
+# 构建时下载固定版本的便携 Python 与 Noto Sans SC，安装时完全离线
+sudo ./openwrt/build-offline.sh
 ```
-
-CI 从 GitHub Actions Secret `APK_SIGN_KEY` 读取私钥；缺失时发布会直接失败，避免再次产出未签名包。公钥会随包安装到 `/etc/apk/keys/tesla-sentry-f50.pem`。仅在本地调试时才可用 `APK_ALLOW_UNSIGNED=1` 构建未签名 apk。
 
 产物在 `dist/`：
 
-- `tesla-sentry-f50-<version>.apk`
-- `tesla-sentry-f50-offline-<version>.zip`：仅包含自解压安装器 `.run`，执行 `sudo sh ...run`，不依赖 git 或在线下载
+- `tesla-sentry-f50-offline-<version>.run`：自解压安装器，执行 `sudo sh ...run`，不依赖 git 或在线下载
 
-首次配置发布签名密钥（只需一次，之后所有版本复用）：
+公钥会随包写入 `/opt/tesla-sentry/apk-key.pem`，安装时同步到 `/etc/apk/keys/tesla-sentry-f50.pem`；如需覆盖，可在构建时设置 `APK_SIGN_PUBKEY` 指向公钥文件。
 
-```sh
-mkdir -p ~/.config/tesla-sentry
-umask 077
-openssl genrsa -out ~/.config/tesla-sentry/apk-signing-key.pem 4096
-
-# 将私钥完整内容（含 BEGIN/END 行）保存为 GitHub Actions Secret：
-# Settings → Secrets and variables → Actions → New repository secret
-# 名称：APK_SIGN_KEY
-```
-
-构建时公钥会从私钥自动推导，随包写入 `/etc/apk/keys/tesla-sentry-f50.pem`。私钥不要提交到仓库；请离线备份，丢失后需要生成新密钥并让设备重新执行一次 `--allow-untrusted` 安装。
-
-推送 `v*` 标签时，`.github/workflows/release-apk.yml` 会在 arm64 Alpine 容器里重新构建，并把已签名 apk 与只含离线安装器的 zip 作为两个独立资产发布到 GitHub Release；重复推送同一标签会先清空旧资产再上传。
+推送 `v*` 标签时，`.github/workflows/release-apk.yml` 会在 arm64 Alpine 容器里重新构建，并只把离线 `.run` 发布为 GitHub Release 的唯一资产；重复推送同一标签会先清空旧资产再上传。
 
 ---
 

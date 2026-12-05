@@ -21,7 +21,7 @@
     "安装前硬性检查内核：不是 5.4 系列直接中止并提示「硬件编码需要 5.4 内核」，不写入任何文件；源码、apk、离线包三条路径一致",
     "安装/升级自动启用 BBR：加载 tcp_bbr（含随包 ko 回退），拥塞控制设为 bbr、队列规则设为 fq，并写入 sysctl.d 与 iface hotplug 持久化；模块缺失或设置失败只提示、不让安装报错",
     "修复全新设备缺少 /opt 目录时安装中止：先创建 /opt 再发布程序目录，避免 /opt/tesla-sentry 相关 Errno 2",
-    "发布资产调整为「已签名 apk + 仅含离线安装器的 zip」；离线安装器仍以 .run 打包在 zip 内",
+    "Release 资产调整为只发布离线安装器 .run，不再产出或上传 apk 与 zip",
     "APK 签名修复：发布包改用项目 RSA 签名，首次安装写入 /etc/apk/keys/tesla-sentry-f50.pem；之后 apk add 与网页上传不再报 UNTRUSTED signature",
     "发布流程强制签名：apk 使用项目私钥签名后再发布；离线安装器同步携带公钥，install.py 安装时写入 /etc/apk/keys",
     "发布资产改为已签名 apk + 自解压离线 .run，不再发布 zip；首次安装用 --allow-untrusted 建立信任，后续版本可直接安装或网页上传",
