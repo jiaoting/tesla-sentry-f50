@@ -542,7 +542,7 @@ SOCK_TIMEOUT = 30               # 单连接读写超时秒数, 防慢连接长�
 # 升级方式: 从 GitHub 仓库拉 version.json (清单) 比对版本号, 再下 sentry-viewer.py 覆盖本机文件并重启。
 # 国内直连 raw.githubusercontent 与 fastly/testingcf.jsdelivr 会被 RST 或 TLS 干扰 (实测 1 秒内断开),
 # 下面这几个是逐个实测能通的 (数字为实测耗时); 全部并发竞速, 任一可用即可, 抖动时互相补位。
-APP_VERSION = "2026.12.05.001"
+APP_VERSION = "2026.12.05.002"
 VIEWER_BUILD = APP_VERSION
 OTA_REPOS = ["jiaoting/tesla-sentry-f50"]   # 仅保留作者仓库, 分支仍可选择
 OTA_DEFAULT_REPO = OTA_REPOS[0]
@@ -16088,8 +16088,12 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"error": "invalid category or event"}, 400)
                 return
             if cat == "RecentClips":
-                # 实时滚动时间轴: 把停车期间的哨兵录像按真实时间并入, 避免整段空白
-                events = live_timeline()
+                if event:
+                    # 从「实时滚动记录」点进某个事件: 只显示该事件的分钟范围
+                    events = list_events(cat, event, True)[cat]
+                else:
+                    # 实时预览(整段合并): 把停车期间的哨兵录像按真实时间并入, 避免整段空白
+                    events = live_timeline()
             else:
                 events = list_events(cat, None if cat == "DriveClips" else event, True)[cat]
             if cat == "DriveClips":
