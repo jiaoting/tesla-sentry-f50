@@ -293,14 +293,14 @@
 
 问题修复：
 - 修复 OpenWrt 25.12 安装 apk 时报 `ERROR: /tmp/upload.apk: UNTRUSTED signature`：发布包现在使用项目 RSA 私钥签名，不再是无签名包。
-- 签名 apk 内新增 `/etc/apk/keys/tesla-sentry-f50.pem`；首次用 `install-apk.sh` 或 `apk add --allow-untrusted` 安装后，设备即信任该项目公钥。
+- 签名 apk 内新增 `/etc/apk/keys/tesla-sentry-f50.pem`；首次用 `apk add --allow-untrusted` 安装后，设备即信任该项目公钥。
 - 之后同密钥签名的版本可直接 `apk add` 或通过网页上传安装，无需再加 `--allow-untrusted`。
 
 发布流程：
 - `openwrt/build-apk.sh` 要求 `APK_SIGN_KEY` 私钥，缺省直接失败；仅在本地调试时可设 `APK_ALLOW_UNSIGNED=1`。
 - GitHub Actions 从 Secret `APK_SIGN_KEY` 读取私钥并挂载进构建容器；缺失时 release job 失败，避免再次发布未签名包。
-- Release 资产新增 `tesla-sentry-f50-apk-key.pem`（公钥）与 `install-apk.sh`（首次安装辅助脚本）。
-- 离线包携带 `apk-key.pem`，`scripts/install.py` 在全新安装和升级时写入 `/etc/apk/keys/tesla-sentry-f50.pem`。
+- 发布资产调整为「已签名 apk + 自解压离线安装器 `.run`」，不再发布 zip；`.run` 直接执行 `sudo sh ...run`。
+- 离线 `.run` 携带 `apk-key.pem`，`scripts/install.py` 在全新安装和升级时写入 `/etc/apk/keys/tesla-sentry-f50.pem`。
 
 升级注意：
 - 从 2026.12.05.011 或更早版本升级时，首次仍需 `--allow-untrusted`（旧包没有信任公钥）；装好后后续版本即可直接校验签名。

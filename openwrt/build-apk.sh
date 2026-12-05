@@ -118,10 +118,7 @@ if [ -n "$sign_key" ]; then
     mkdir -p "$stage/verify-keys"
     cp "$stage/apk-key.pem" "$stage/verify-keys/tesla-sentry-f50.pem"
     apk verify --keys-dir "$stage/verify-keys" "$pkg"
-    cp -p "$stage/apk-key.pem" "$root/dist/tesla-sentry-f50-apk-key.pem"
 fi
-cp -p "$root/openwrt/apk/install.sh" "$root/dist/install-apk.sh"
-chmod 755 "$root/dist/install-apk.sh"
 
 apk adbdump --allow-untrusted "$pkg" >/dev/null
 

@@ -119,20 +119,15 @@ sudo ./install.sh check
 
 ### 2. Release 安装（OpenWrt 25.12+）
 
-每个版本的 GitHub Release 提供四个独立资产：
+每个版本的 GitHub Release 提供两个独立资产：
 
 - `tesla-sentry-f50-<version>.apk`：已签名的 apk，依赖由固件软件源解析（需要网络或已提前装好依赖）。
-- `tesla-sentry-f50-offline-<version>.zip`：离线安装包，自带 aarch64 Python、FFmpeg/ffprobe、磁盘工具、字体和证书；安装过程不访问网络、不执行 `git fetch`，也不调用 `apk`/`opkg`。
-- `tesla-sentry-f50-apk-key.pem`：APK 签名公钥。
-- `install-apk.sh`：首次安装辅助脚本。
+- `tesla-sentry-f50-offline-<version>.run`：自解压离线安装器，自带 aarch64 Python、FFmpeg/ffprobe、磁盘工具、字体和证书；安装过程不访问网络、不执行 `git fetch`，也不调用 `apk`/`opkg`。
 
-首次安装需要建立信任（任选其一）：
+首次安装 apk 需要建立信任：
 
 ```sh
-# 把 install-apk.sh 和 apk 放在同一目录
-sudo sh install-apk.sh
-
-# 或手动安装；包内会自动写入 /etc/apk/keys/tesla-sentry-f50.pem
+# 包内会自动写入 /etc/apk/keys/tesla-sentry-f50.pem
 sudo apk add --allow-untrusted ./tesla-sentry-f50-<version>.apk
 ```
 
@@ -142,14 +137,12 @@ sudo apk add --allow-untrusted ./tesla-sentry-f50-<version>.apk
 sudo apk add ./tesla-sentry-f50-<new-version>.apk
 ```
 
-APK 使用项目签名密钥，公钥指纹见 `apk-key.pem`；私钥只保存在发布环境（GitHub Actions Secret `APK_SIGN_KEY`），不会进入仓库。
+APK 使用项目签名密钥，公钥在包内 `/etc/apk/keys/tesla-sentry-f50.pem`；私钥只保存在发布环境（GitHub Actions Secret `APK_SIGN_KEY`），不会进入仓库。
 
 离线安装（设备连不上网络时）：
 
 ```sh
-unzip tesla-sentry-f50-offline-*.zip
-cd tesla-sentry-f50-offline-*
-sudo ./install.sh
+sudo sh tesla-sentry-f50-offline-<version>.run
 ```
 
 两种方式最终都会调用仓库原有的 `install.sh`/`scripts/install.py`，完成程序落盘、`/etc/tesla-sentry.conf` 配置、procd 服务注册并启动服务。安装逻辑与源码安装一致，不会自动格式化或挂载未准备的数据卡；需要 `--init-card` 时请使用下面的源码安装方式。
@@ -466,8 +459,7 @@ CI 从 GitHub Actions Secret `APK_SIGN_KEY` 读取私钥；缺失时发布会直
 产物在 `dist/`：
 
 - `tesla-sentry-f50-<version>.apk`
-- `tesla-sentry-f50-offline-<version>.zip`：解压后执行 `sudo ./install.sh`，不依赖 git 或在线下载
-- `tesla-sentry-f50-apk-key.pem`、`install-apk.sh`：首次安装与校验用
+- `tesla-sentry-f50-offline-<version>.run`：自解压安装器，执行 `sudo sh ...run`，不依赖 git 或在线下载
 
 首次配置发布签名密钥（只需一次，之后所有版本复用）：
 
@@ -481,9 +473,9 @@ openssl genrsa -out ~/.config/tesla-sentry/apk-signing-key.pem 4096
 # 名称：APK_SIGN_KEY
 ```
 
-构建时公钥会从私钥自动推导，随包写入 `/etc/apk/keys/tesla-sentry-f50.pem`，并作为 release 资产 `tesla-sentry-f50-apk-key.pem` 发布。私钥不要提交到仓库；请离线备份，丢失后需要生成新密钥并让设备重新执行一次 `--allow-untrusted` 安装。
+构建时公钥会从私钥自动推导，随包写入 `/etc/apk/keys/tesla-sentry-f50.pem`。私钥不要提交到仓库；请离线备份，丢失后需要生成新密钥并让设备重新执行一次 `--allow-untrusted` 安装。
 
-推送 `v*` 标签时，`.github/workflows/release-apk.yml` 会在 arm64 Alpine 容器里重新构建，并把 apk 与离线 zip 作为两个独立资产发布到 GitHub Release；重复推送同一标签会先清空旧资产再上传。
+推送 `v*` 标签时，`.github/workflows/release-apk.yml` 会在 arm64 Alpine 容器里重新构建，并把已签名 apk 与离线 `.run` 作为两个独立资产发布到 GitHub Release；重复推送同一标签会先清空旧资产再上传。
 
 ---
 

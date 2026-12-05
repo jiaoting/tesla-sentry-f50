@@ -2,9 +2,9 @@
 # 构建 Tesla Cloud Sentry F50 的 OpenWrt 离线安装包（aarch64 + musl）。
 #
 # 产物：
-#   dist/tesla-sentry-f50-offline-<version>.zip
-#   zip 根目录是 tesla-sentry-f50-offline-<version>/，解压后执行：
-#     sudo ./install.sh
+#   dist/tesla-sentry-f50-offline-<version>.run
+#   自解压安装器，直接执行：
+#     sudo sh tesla-sentry-f50-offline-<version>.run
 #   安装过程只使用包内 runtime/，不调用 git、apk、opkg 或任何在线下载。
 #
 # 需要 Linux aarch64 主机和 apk-tools（Alpine 3.23+）：
@@ -111,7 +111,6 @@ fi
 chmod 644 "$stage/apk-key.pem"
 cp -p "$stage/apk-key.pem" "$pkg/apk-key.pem"
 mkdir -p "$root/dist"
-cp -p "$stage/apk-key.pem" "$root/dist/tesla-sentry-f50-apk-key.pem"
 
 for file in sentry-viewer.py tesla-live-sync.py storage_allocation.py storage_resize.py \
             exfat_volume.py image_media.py vpu_codec.py \
@@ -281,24 +280,48 @@ PY
 chmod 644 "$runtime/manifest.json"
 
 mkdir -p "$root/dist"
-zip="$root/dist/tesla-sentry-f50-offline-$version.zip"
-rm -f "$zip"
-"$runtime/bin/python3" -B - "$pkg" "$zip" <<'PY'
-import os
-import sys
-import zipfile
+run="$root/dist/tesla-sentry-f50-offline-$version.run"
+payload="$stage/offline-payload.tar.gz"
+rm -f "$run" "$payload"
+tar -czf "$payload" -C "$stage" "tesla-sentry-f50-offline-$version"
 
-src, out = sys.argv[1:3]
-base = os.path.dirname(src)
-with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
-    for root, dirs, files in os.walk(src):
-        dirs.sort()
-        files.sort()
-        for name in files:
-            path = os.path.join(root, name)
-            arc = os.path.relpath(path, base).replace(os.sep, '/')
-            archive.write(path, arc)
-PY
+cat > "$run" <<'STUB'
+#!/bin/sh
+# Tesla Cloud Sentry F50 离线安装器（自解压 .run）。
+# 用法：sudo sh tesla-sentry-f50-offline-<version>.run [install.sh 参数]
+set -eu
+SELF=$0
+case "$SELF" in
+    /*) ;;
+    *) SELF=$(CDPATH= cd -- "$(dirname -- "$SELF")" && pwd)/$(basename -- "$SELF") ;;
+esac
+if [ "$(id -u)" -ne 0 ]; then
+    echo "请用 sudo 运行: sudo sh $SELF $*" >&2
+    exit 1
+fi
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/tsf-offline.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT INT TERM
+line=$(awk '/^__TSF_PAYLOAD_BELOW__$/ { print NR + 1; exit }' "$SELF")
+[ -n "$line" ] || { echo "安装包损坏：找不到载荷标记" >&2; exit 1; }
+tail -n +"$line" "$SELF" | tar -xzf - -C "$tmp" || {
+    echo "安装包损坏：解压失败" >&2
+    exit 1
+}
+pkgdir=$(find "$tmp" -mindepth 1 -maxdepth 1 -type d -name 'tesla-sentry-f50-offline-*' | head -n 1)
+[ -n "$pkgdir" ] || { echo "安装包损坏：目录结构不符合预期" >&2; exit 1; }
+cd "$pkgdir"
+sh ./install.sh "$@"
+exit 0
+__TSF_PAYLOAD_BELOW__
+STUB
+cat "$payload" >> "$run"
+rm -f "$payload"
+chmod 755 "$run"
+
+# 自检：载荷必须能被 tar 正常读取。
+line=$(awk '/^__TSF_PAYLOAD_BELOW__$/ { print NR + 1; exit }' "$run")
+[ -n "$line" ] || die "自解压安装器缺少载荷标记"
+tail -n +"$line" "$run" | tar -tzf - >/dev/null || die "自解压安装器载荷校验失败"
 
 echo "==> 完成"
-ls -lh "$zip"
+ls -lh "$run"

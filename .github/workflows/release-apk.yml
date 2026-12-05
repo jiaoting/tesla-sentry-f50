@@ -1,13 +1,10 @@
 name: Release OpenWrt packages
 
 on:
-  push:
-    tags:
-      - 'v*'
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (for example v2026.12.05.006)'
+        description: 'Release tag (for example v2026.12.05.012)'
         required: true
 
 permissions:
@@ -69,8 +66,6 @@ jobs:
           target_commitish: ${{ github.event_name == 'workflow_dispatch' && 'dev' || github.sha }}
           files: |
             dist/tesla-sentry-f50-*.apk
-            dist/tesla-sentry-f50-offline-*.zip
-            dist/tesla-sentry-f50-apk-key.pem
-            dist/install-apk.sh
+            dist/tesla-sentry-f50-offline-*.run
           fail_on_unmatched_files: true
           generate_release_notes: true
