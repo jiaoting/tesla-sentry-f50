@@ -413,7 +413,8 @@ class Installer:
 
     def payload(self):
         result = {APP + '/' + name: self.source / name
-                  for name in ('sentry-viewer.py', 'tesla-live-sync.py', 'storage_allocation.py', 'storage_resize.py')}
+                  for name in ('sentry-viewer.py', 'tesla-live-sync.py', 'storage_allocation.py',
+                               'storage_resize.py', 'exfat_volume.py', 'image_media.py')}
         result[APP + '/version.json'] = self.source / 'version.json'
         package = ffmpeg_package(self.source)
         if package:

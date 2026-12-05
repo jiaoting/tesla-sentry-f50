@@ -66,9 +66,11 @@ def sync_write_paused():
 VIDEO_ROOT = os.environ.get("TSF_VIDEO_ROOT", "/mnt/sdcard/tesla-sentry")
 IMG = os.environ.get("TSF_IMG", VIDEO_ROOT + "/img/teslacam.img")
 ARCHIVE = os.environ.get("TSF_ARCHIVE", VIDEO_ROOT + "/archive")
+# 双存储分工时归档可能在机身存储: 日志/状态默认跟随归档所在数据根，而不是固定外置卡
+DATA_HOME = os.path.dirname(os.path.abspath(ARCHIVE.rstrip("/"))) or VIDEO_ROOT
 MNT = os.environ.get("TSF_MNT", "/tmp/teslamnt")
-LOG = os.environ.get("TSF_LIVE_LOG", VIDEO_ROOT + "/logs/tesla-live.log")
-STATE = os.environ.get("TSF_LIVE_STATE", VIDEO_ROOT + "/live-state.json")
+LOG = os.environ.get("TSF_LIVE_LOG", DATA_HOME + "/logs/tesla-live.log")
+STATE = os.environ.get("TSF_LIVE_STATE", DATA_HOME + "/live-state.json")
 INTERVAL = int(os.environ.get("TSF_LIVE_INTERVAL", "15"))
 RECENT_INTERVAL = 5
 RECENT_SEGMENT_SECONDS = 60

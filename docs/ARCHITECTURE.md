@@ -7,7 +7,7 @@
 F50 不是通用服务器：它只有约 1.4 GB 内存、无主动散热，既要维持 USB 虚拟 U 盘，又要同步录像、响应网页和执行 FFmpeg。车内休眠还可能直接断电。因此架构遵循以下原则：
 
 1. **车机录制优先**：常规同步不挂载、不写入镜像，不主动打断 USB 导出。
-2. **镜像与归档分离**：车机写 exFAT 镜像，网页使用 ext4 归档；需要写入镜像时先解除导出并串行执行。
+2. **镜像与归档分离，直读兜底**：车机写 exFAT 镜像，网页使用 ext4 归档；归档缺失时直接从镜像按簇链读取，不再为了播放先复制一份。需要写入镜像时先解除导出并串行执行。
 3. **网页优先可用**：数据卡异常时仍尽量启动网页，保留格式化、日志和修复入口。
 4. **重负载串行**：FFmpeg 任务、媒体连接和缩略图均有并发限制，转码还受温度控制。
 5. **恢复优于复杂状态**：关键配置原子写入，OTA 先自检再替换；镜像重建、LUN 弹出和服务重启都有恢复路径。
@@ -42,7 +42,9 @@ F50 不是通用服务器：它只有约 1.4 GB 内存、无主动散热，既�
 |---|---|
 | `sentry-viewer.py` | 单文件 Web 服务与前端；负责索引、播放、SEI、转码、导出、通知、存储管理、认证和 OTA |
 | `tesla-live-sync.py` | 常驻只读同步器；解析 exFAT、识别完整片段、复制到归档并维护同步状态 |
-| `storage_allocation.py` | 校验存储配额，统计真实/稀疏/硬链接占用，检查容量预算 |
+| `exfat_volume.py` | 纯用户态 exFAT 分区/簇链/目录解析；支持裸卷、MBR、GPT，供直读与同步共用 |
+| `image_media.py` | 镜像文件索引与 `ImageStream`：按 extent `pread` 读取，不挂载、不落盘；识别 FastStart/普通 MP4、SEI 时长与缩略图 |
+| `storage_allocation.py` | 校验存储配额，统计真实/稀疏/硬链接占用，检查单盘与双存储分池预算 |
 | `storage_resize.py` | 创建、调整或重建 exFAT 镜像，处理导出中断与恢复 |
 | `scripts/tesla-gadget.sh` | 在现有 USB Gadget 中维护 `mass_storage.0` 和 LUN，执行 on/off/status/restore |
 | `scripts/tesla-img.sh` | 为设备侧镜像写操作提供 detach → mount → exec → umount → attach 的安全包装 |
@@ -97,7 +99,7 @@ F50 不是通用服务器：它只有约 1.4 GB 内存、无主动散热，既�
 
 程序目录默认为 `/opt/tesla-sentry`，保存主程序、脚本、`auth.conf`、`settings.json`、`storage.json`、OTA 状态与备份。`TSF_CACHE` 已废弃；缩略图等缓存当前归入 `transcode_cache/app/`。
 
-镜像和归档必须位于同一数据盘。容量统计同时考虑文件逻辑大小和 `st_blocks` 真实分配块，并通过设备号/inode 去重，避免稀疏镜像和硬链接造成夸大。
+默认镜像和归档位于同一数据盘；启用双存储分工后二者可分别落在机身与外置卡。容量统计同时考虑文件逻辑大小和 `st_blocks` 真实分配块，并通过设备号/inode 去重，避免稀疏镜像和硬链接造成夸大。
 
 ## 5. 虚拟 U 盘：USB Gadget 与 LUN
 
@@ -122,6 +124,8 @@ Linux USB Gadget 允许 F50 作为 USB 外设。`tesla-gadget.sh` 在 configfs �
 ### 6.1 为什么不直接挂载
 
 exFAT 不是供车机和 Linux 同时读写的集群文件系统。镜像通过 `mass_storage` 导出时，再由 Linux 读写挂载会导致目录缓存和 FAT 状态不一致。常规视频同步因此不使用 mount，而是直接只读打开 backing file。
+
+SentryPod 的「免拷贝直读」也**不是**挂载镜像，更不是把文件复制到临时目录：它用纯 Python 解析 exFAT（`exfat_volume.py`），在内存里建立 TeslaCam 目录到簇链的索引（`image_media.py`），再用 `os.pread` 按 extent 读取镜像内文件。原画播放与 HTTP Range 直接走这条路径；FFmpeg 需要文件参数时，连续文件用 `subfile,,start,end,,:` 协议指向镜像，碎片文件通过本机回环、带随机令牌的代理按 Range 读取，二者都不产生第二份录像。本仓库移植了同样的用户态解析与 `ImageStream`，但本轮只接入原画直读；低清转码仍走归档，避免同时改动转码/播放链路。
 
 ### 6.2 exFAT 解析
 
@@ -155,7 +159,7 @@ exFAT 不是供车机和 Linux 同时读写的集群文件系统。镜像通过 
 
 ## 7. 录像索引与播放器
 
-`sentry-viewer.py` 扫描归档目录，将事件元数据、文件大小、摄像头和片段时间整理为页面数据。一个事件目录常包含多分钟、多摄像头片段，播放器先按片段时间分组，再提供事件时间轴和片段切换。
+`sentry-viewer.py` 扫描归档目录，将事件元数据、文件大小、摄像头和片段时间整理为页面数据。归档里没有、但镜像里已经完整的片段由 `IMAGE_INDEX` 以只读方式补入列表，并带 `source=image`；同一事件归档优先、镜像补缺，`/media/...` 先查归档，未命中再直接按簇链发送，因此列表、实时预览、最近 1 小时、哨兵和手动保存都不依赖复制完成。一个事件目录常包含多分钟、多摄像头片段，播放器先按片段时间分组，再提供事件时间轴和片段切换。
 
 前端支持：
 
@@ -192,6 +196,8 @@ exFAT 不是供车机和 Linux 同时读写的集群文件系统。镜像通过 
 - 温度升高时逐步降低转码核心；达到 80°C 后暂停或使用最低负载，低于 74°C 稳定后恢复，再按温度逐级回到正常档。
 - 后台预热会检测用户播放/转码活动并主动让位；手动「立即转码」和暂停状态有独立任务控制。
 
+SentryPod 的硬件加速依赖它自带的 `vpu-runtime/`：SPRD VPU 内核模块（`vpu.ko`、`sprd-ion.ko` 等）加 OMX/ion 用户态库和 `vpu_transcode` 二进制。本仓库基线（mu300-linux 7.3.1 与 5.4 内核）没有 VPU 驱动，也没有对应的内核符号与 ion 设备，直接照搬只会在 probe 阶段回退甚至拖慢启动。因此本轮不移植硬件转码，直读链路也不依赖 VPU：它只做 `pread`，CPU 占用与普通文件顺序读同一量级。后续若要在本基线启用硬编解，需要先解决内核驱动与固件，而不是仅在用户态换 FFmpeg 参数。
+
 ## 9. SEI 行车遥测
 
 Tesla 行驶录像可在 H.264 NAL type 6（SEI）中逐帧嵌入 `SeiMetadata` protobuf。实现不依赖云端账户：
@@ -210,7 +216,9 @@ Tesla 行驶录像可在 H.264 NAL type 6（SEI）中逐帧嵌入 `SeiMetadata` 
 
 网页存储设置同时约束虚拟 U 盘、归档、驾驶记录、转码缓存和空闲保护。校验规则包括：
 
-- U 盘容量为 1–128 G；归档/驾驶记录的 0 表示不按总量限制。
+- 单卡模式：U 盘容量为 1–128 G；归档/驾驶记录的 0 表示不按总量限制。
+- 双存储分工（`card` / `internal` / `hybrid`）：车机 U 盘、归档与缓存可分别落在机身或外置卡；每个物理池单独计算预算，机身池额外扣留 8 GiB 系统空间，禁止把 eMMC 写满。
+- 设置页用两个滑块直观分配「车机 U 盘 / 归档区」，可一键把剩余空间全部给归档区，并实时显示已锁定占用与直读片段数。
 - 驾驶记录配额不能超过非零的归档总配额。
 - 最低空闲线不能高于清理目标。
 - 新建预算需计入镜像、归档、缓存和安全预留；调整镜像时结合归档实际占用评估。
@@ -271,6 +279,7 @@ OTA 以 `version.json` 为清单，默认目标为作者仓库的 `F50` 分支�
 | OTA | `sentry-viewer.py` 的 `APP_VERSION`、`_ota_sources()`、更新与自检函数 |
 | 存储预算 | `storage_allocation.py` |
 | 镜像调整 | `storage_resize.py` |
+| 免拷贝直读 | `exfat_volume.py`、`image_media.py`、`sentry-viewer.py` 的 `IMAGE_INDEX`、`resolve_media_source`、`serve_media_source` |
 | USB 与镜像写操作 | `scripts/tesla-gadget.sh`、`scripts/tesla-img.sh` |
 | 音频写入与自愈 | `scripts/tesla-sync.sh`、`scripts/usb-selfheal.sh` |
 | exFAT 与同步循环 | `tesla-live-sync.py` 的 `ExFat`、`scan()`、`do_sync()`、`main()` |

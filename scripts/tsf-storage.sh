@@ -4,7 +4,38 @@
 # 旧实现还要求挂载来源等于 TSF_CARD_UUID 对应的设备: 重新格式化或换卡后 UUID
 # 变了但配置来不及更新, 开机就会判定数据卡未就绪, 卡不挂载、同步不启动,
 # 表现为「重启后录像全消失」。
+tsf_internal_ready() {
+    tsf_internal=${TSF_INTERNAL_DATA:-/opt/tesla-sentry/data}
+    mkdir -p "$tsf_internal" 2>/dev/null || return 1
+    [ -d "$tsf_internal" ] && [ -w "$tsf_internal" ]
+}
+
+# 双存储分工时判断是否还有角色落在外置卡上
+tsf_role_uses_card() {
+    case " ${TSF_IMG_POOL:-} ${TSF_ARCHIVE_POOL:-} ${TSF_CACHE_POOL:-} " in
+        *" card "*) return 0 ;;
+    esac
+    return 1
+}
+
 tsf_storage_ready() {
+    case "${TSF_STORAGE_MODE:-card}" in
+        internal)
+            tsf_internal_ready && return 0
+            return 1
+            ;;
+        hybrid)
+            if tsf_role_uses_card; then
+                tsf_card_ready || return 1
+            fi
+            tsf_internal_ready || return 1
+            return 0
+            ;;
+    esac
+    tsf_card_ready
+}
+
+tsf_card_ready() {
     [ -n "${TSF_CARD_MNT:-}" ] || return 1
     tsf_source=$(awk -v m="$TSF_CARD_MNT" '$2 == m && $3 == "ext4" && $4 ~ /(^|,)rw(,|$)/ {print $1}' /proc/mounts)
     [ -n "$tsf_source" ]

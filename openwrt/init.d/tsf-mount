@@ -73,6 +73,11 @@ stop_apps() {
 }
 
 mount_card() {
+    # 仅机身存储 / 双存储分工中没有任何角色落在卡上: 不需要等卡
+    case "${TSF_STORAGE_MODE:-card}" in
+        internal) tsf_internal_ready && return 0 ;;
+        hybrid) if ! tsf_role_uses_card; then tsf_internal_ready && return 0; fi ;;
+    esac
     tsf_storage_ready && return 0
     # An unrelated mounted disk must never be used as this installation's data disk.
     awk -v m="$MNT" '$2 == m {found=1} END {exit !found}' /proc/mounts && return 1
@@ -111,6 +116,19 @@ wait_and_start_services() {
 start() {
     # 网页优先: 先拉起 tesla-viewer, 再等数据卡。卡异常时原本要等满 60 秒才有网页入口。
     /etc/init.d/tesla-viewer start
+    # 256G 机身模式: 完全不需要外置卡，直接启动导出与同步
+    case "${TSF_STORAGE_MODE:-card}" in
+        internal)
+            start_apps
+            return $?
+            ;;
+        hybrid)
+            if ! tsf_role_uses_card; then
+                start_apps
+                return $?
+            fi
+            ;;
+    esac
     if [ -z "$UUID" ] && [ -z "${TSF_CARD_DEVICE:-}" ]; then
         logger -t tsf-mount "TSF_CARD_UUID/TSF_CARD_DEVICE 均未配置"
         return 1
@@ -120,7 +138,7 @@ start() {
 
 stop() {
     stop_apps
-    tsf_storage_ready || return 0
+    tsf_card_ready || return 0
     i=0
     while grep -q " $MNT " /proc/mounts && [ "$i" -lt 10 ]; do
         umount "$MNT" 2>/dev/null

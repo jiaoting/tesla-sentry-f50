@@ -26,4 +26,5 @@ storage.json
 *.mp4
 *.key
 *.pem
+.trae/
 runtime/
