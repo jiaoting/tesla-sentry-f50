@@ -62,6 +62,13 @@ _MODULES = (
      "group": "文件系统", "bundled": False, "filesystem": "vfat", "order": 33,
      "config": ("CONFIG_VFAT_FS", "CONFIG_FAT_FS")},
 )
+# VPU 本体依赖原厂 IOMMU 与 DVFS 模块；必须先加载它们，再加载随包的
+# sprd-ion / sprd-vpu-pw-domain / vpu。顺序反了会让 vpu.ko 报 Unknown symbol，
+# 甚至在内核里解引用空指针导致设备直接掉线。
+_VPU_DEPENDENCIES = (
+    {"name": "unisoc_iommu", "file": "unisoc-iommu.ko", "label": "VPU IOMMU 依赖"},
+    {"name": "apsys_dvfs", "file": "apsys-dvfs.ko", "label": "VPU DVFS 依赖"},
+)
 _LOAD_LOCK = threading.Lock()
 _VERMAGIC_CACHE = {}
 _SYSTEM_MODULE_CACHE = {}
@@ -236,6 +243,64 @@ def _system_module_path(name):
     return found
 
 
+def _stock_module(dep):
+    """返回原厂依赖模块路径；优先固定文件名，再回退 modules.dep/全盘查找。"""
+    root = Path("/lib/modules") / kernel_release()
+    direct = root / dep["file"]
+    if direct.is_file():
+        return str(direct)
+    return _system_module_path(dep["name"])
+
+
+def _unload(name, actions=None):
+    """尝试卸载模块；正在使用时返回 False，绝不强行操作。"""
+    if name not in modules_loaded():
+        return True
+    if not _which("rmmod"):
+        return False
+    code, _out, detail = _run(["rmmod", name])
+    if code == 0 and name not in modules_loaded():
+        if actions is not None:
+            actions.append("已卸载 %s 以便按依赖顺序重新加载" % name)
+        return True
+    if actions is not None:
+        actions.append("无法卸载 %s，可能有进程正在使用：%s" % (name, _load_error(detail) or detail or "模块忙"))
+    return False
+
+
+def _ensure_vpu_dependencies(actions):
+    """按 unisoc-iommu -> apsys-dvfs 顺序准备 VPU 依赖。
+
+    如果旧版安装已经把 sprd-ion / 电源域单独加载，先尝试按反序卸载；
+    卸载失败就跳过 VPU，避免在错误状态下继续 insmod 导致内核崩溃。
+    """
+    loaded = modules_loaded()
+    builtin = modules_builtin()
+    if "vpu" in loaded or "vpu" in builtin:
+        return True
+    for name in ("sprd_vpu_pw_domain", "sprd_ion"):
+        if name in loaded and not _unload(name, actions):
+            return False
+    loaded = modules_loaded()
+    for dep in _VPU_DEPENDENCIES:
+        if dep["name"] in loaded or dep["name"] in builtin:
+            continue
+        path = _stock_module(dep)
+        if not path:
+            actions.append("%s 缺失：/lib/modules/%s 中没有 %s，无法按正确顺序加载 VPU"
+                           % (dep["label"], kernel_release(), dep["file"]))
+            return False
+        if not _which("insmod"):
+            actions.append("未找到 insmod 命令，无法加载 %s" % dep["label"])
+            return False
+        code, _out, detail = _run(["insmod", path])
+        if code != 0 and dep["name"] not in modules_loaded():
+            actions.append("%s 加载失败：%s" % (dep["label"], _load_error(detail) or detail or "insmod 返回 %d" % code))
+            return False
+        actions.append("%s 已通过 insmod 加载" % dep["label"])
+    return True
+
+
 def _source_dirs(sources=None):
     dirs = []
     for item in list(sources or []) + [os.environ.get("TSF_VPU_SOURCE_KO") or "",
@@ -337,6 +402,13 @@ def _status_one(spec, sources, dest, loaded, builtin, filesystems,
     else:
         state = "missing"
         reason = _missing_reason(spec, config_text, config_path)
+
+    if name == "vpu" and state not in ("loaded", "builtin"):
+        missing_deps = [dep["name"] for dep in _VPU_DEPENDENCIES
+                        if dep["name"] not in loaded and dep["name"] not in builtin
+                        and not _stock_module(dep)]
+        if missing_deps:
+            reason += "；缺少依赖模块 %s（原厂 /lib/modules 未提供）" % "、".join(missing_deps)
 
     return {
         "name": name,
@@ -528,10 +600,25 @@ def repair(sources=None, dest_dir=None):
             before = status(sources, str(dest))
             builtin_now = {item["name"]: item.get("builtin")
                            for item in before.get("modules") or []}
+            vpu_spec = next((item for item in _MODULES if item["name"] == "vpu"), None)
+            vpu_loaded = "vpu" in modules_loaded() or "vpu" in modules_builtin()
+            vpu_candidate = None
+            if vpu_spec and not vpu_loaded:
+                vpu_candidate = next((candidate for candidate in
+                                      _file_candidates(vpu_spec, sources, dest)
+                                      if candidate["match"]), None)
+            skip_vpu = False
+            if not vpu_loaded:
+                if not (vpu_candidate and _ensure_vpu_dependencies(actions)):
+                    skip_vpu = True
+                    actions.append("VPU 依赖未就绪或没有匹配当前内核的 vpu.ko，"
+                                   "跳过 VPU 内存/电源域/编解码加载")
             for spec in sorted([item for item in _MODULES if item.get("bundled")],
                                key=lambda item: item["order"]):
                 # 内建模块不需要也不应该被随包 .ko 覆盖。
                 if builtin_now.get(spec["name"]):
+                    continue
+                if skip_vpu and spec.get("group") == "硬件编码":
                     continue
                 _deploy_bundled(spec, sources, dest, actions)
             report = status(sources, str(dest))
@@ -539,6 +626,8 @@ def repair(sources=None, dest_dir=None):
                 info = next((item for item in report["modules"]
                              if item["name"] == spec["name"]), None)
                 if not info or info["state"] in ("loaded", "builtin"):
+                    continue
+                if skip_vpu and spec.get("group") == "硬件编码":
                     continue
                 if info["state"] == "mismatch":
                     actions.append("%s 版本不匹配：模块 vermagic %s，当前内核 %s；"
