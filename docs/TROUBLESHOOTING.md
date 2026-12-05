@@ -491,13 +491,28 @@ OpenWrt 25.12 的 apk 默认只接受已信任公钥签名的包。出现：
 ERROR: /tmp/upload.apk: UNTRUSTED signature
 ```
 
-说明包未签名，或设备尚未导入项目公钥。处理方式：
+说明包未签名，或设备尚未导入项目公钥。apk 的签名校验发生在安装之前，包内的公钥要安装后才生效，所以**第一次**必须先导入公钥，或允许未信任包。
+
+网页上传前先导入公钥（推荐，之后网页上传即可通过）：
 
 ```sh
-# 首次安装：允许未信任包，包内会自动写入项目公钥
-sudo apk add --allow-untrusted ./tesla-sentry-f50-<version>.apk
+mkdir -p /etc/apk/keys
+wget -O /etc/apk/keys/tesla-sentry-f50.pem \
+  https://raw.githubusercontent.com/jiaoting/tesla-sentry-f50/dev/openwrt/apk-key.pem
+```
 
-# 安装后确认公钥已写入
+设备不能联网时，从已上传的 apk 里提取公钥：
+
+```sh
+rm -rf /tmp/tsf-key && mkdir /tmp/tsf-key
+apk extract --allow-untrusted --destination /tmp/tsf-key /tmp/upload.apk
+cp /tmp/tsf-key/etc/apk/keys/tesla-sentry-f50.pem /etc/apk/keys/
+```
+
+也可以直接允许未信任包完成首次安装，包内会自动写入公钥：
+
+```sh
+sudo apk add --allow-untrusted ./tesla-sentry-f50-<version>.apk
 ls -l /etc/apk/keys/tesla-sentry-f50.pem
 ```
 

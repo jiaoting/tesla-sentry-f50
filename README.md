@@ -124,10 +124,17 @@ sudo ./install.sh check
 - `tesla-sentry-f50-<version>.apk`：已签名的 apk，依赖由固件软件源解析（需要网络或已提前装好依赖）。
 - `tesla-sentry-f50-offline-<version>.run`：自解压离线安装器，自带 aarch64 Python、FFmpeg/ffprobe、磁盘工具、字体和证书；安装过程不访问网络、不执行 `git fetch`，也不调用 `apk`/`opkg`。
 
-首次安装 apk 需要建立信任：
+首次安装 apk 需要建立信任。如果要从网页直接上传，先导入公钥：
 
 ```sh
-# 包内会自动写入 /etc/apk/keys/tesla-sentry-f50.pem
+mkdir -p /etc/apk/keys
+wget -O /etc/apk/keys/tesla-sentry-f50.pem \
+  https://raw.githubusercontent.com/jiaoting/tesla-sentry-f50/dev/openwrt/apk-key.pem
+```
+
+或允许未信任包完成首次安装（包内会自动写入公钥）：
+
+```sh
 sudo apk add --allow-untrusted ./tesla-sentry-f50-<version>.apk
 ```
 
