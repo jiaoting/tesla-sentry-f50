@@ -542,7 +542,7 @@ SOCK_TIMEOUT = 30               # 单连接读写超时秒数, 防慢连接长�
 # 升级方式: 从 GitHub 仓库拉 version.json (清单) 比对版本号, 再下 sentry-viewer.py 覆盖本机文件并重启。
 # 国内直连 raw.githubusercontent 与 fastly/testingcf.jsdelivr 会被 RST 或 TLS 干扰 (实测 1 秒内断开),
 # 下面这几个是逐个实测能通的 (数字为实测耗时); 全部并发竞速, 任一可用即可, 抖动时互相补位。
-APP_VERSION = "2026.12.05.002"
+APP_VERSION = "2026.12.05.003"
 VIEWER_BUILD = APP_VERSION
 OTA_REPOS = ["jiaoting/tesla-sentry-f50"]   # 仅保留作者仓库, 分支仍可选择
 OTA_DEFAULT_REPO = OTA_REPOS[0]
@@ -3917,7 +3917,9 @@ def list_events(category=None, event=None, durations=False, trips=False,
                             pass
                 meta = {}
                 ej = os.path.join(d, "event.json")
-                if os.path.isfile(ej):
+                # RecentClips 的分钟目录以目录名为准: 车机平铺目录里的 event.json
+                # 会被同步复制进多个分钟目录, 拿它当事件时间会造成重复事件/缺分钟
+                if cat != "RecentClips" and os.path.isfile(ej):
                     try:
                         with open(ej, "r", encoding="utf-8", errors="ignore") as jf:
                             meta = json.load(jf)
@@ -10320,6 +10322,15 @@ def roll_recent():
     if len(evs) < 2:
         return 0
     evs.sort()
+    # 清掉历史版本复制进分钟目录的 event.json: 它携带同一个触发时间,
+    # 会让多个分钟目录显示成同一时刻, 表现为重复事件/缺分钟
+    for _dt, e in evs:
+        _ej = os.path.join(rd, e, "event.json")
+        if os.path.isfile(_ej):
+            try:
+                os.unlink(_ej)
+            except OSError:
+                pass
     # 以"最新片段"为锚点而不是当前时间: 车休眠/哨兵关闭期间没有新片段, 就不会被误清空
     cutoff = evs[-1][0] - datetime.timedelta(minutes=RECENT_ROLL_MIN)
     n = 0

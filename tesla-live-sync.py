@@ -992,9 +992,6 @@ def do_sync(exfat, state, quiet=False, cats=CATS, recent=None):
         try:
             if recent_check and cat == "RecentClips":
                 recent.publish_archived(cur, ev)
-                ev_entry = cur.get((cat, "_event", "event.json"))
-                if ev_entry is not None:
-                    copy_entry(exfat, ev_entry, safe_dest(cat, ev, "event.json"))
         except Exception as ex:
             log("片段已同步, 附带信息写入失败 %s: %s" % (key, ex))
         log(("硬链接复用 %s (%d KB)" if linked else "已同步 %s (%d KB, %.1f MB/s)")
