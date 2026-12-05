@@ -66,6 +66,8 @@ fi
 src=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 py=""
 if [ -d "$src/runtime" ]; then
+    # 离线包已自带 Python/ffmpeg/磁盘工具; 安装期间不再调用 apk/opkg, 避免联网。
+    export TSF_INSTALL_NO_PKG=1
     case "$(uname -m)" in
         aarch64) py="$src/runtime/bin/python3" ;;
         *) die "离线运行环境仅支持 aarch64 架构的中兴 F50" ;;

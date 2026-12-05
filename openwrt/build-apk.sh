@@ -6,7 +6,6 @@
 #
 # 产物：
 #   dist/tesla-sentry-f50-<version>.apk  安装包
-#   dist/tesla-sentry-f50-<version>.zip  release 附件，仅含 apk 与 install.sh
 set -eu
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -23,7 +22,6 @@ apk mkpkg --help 2>&1 | grep -q 'apk mkpkg' || {
     echo "当前 apk 不支持 mkpkg（需要 APKv3 工具链）" >&2
     exit 1
 }
-command -v python3 >/dev/null 2>&1 || { echo "需要 python3 生成 release zip" >&2; exit 1; }
 
 version=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$root/version.json" | head -n 1)
 [ -n "$version" ] || { echo "无法从 version.json 读取版本号" >&2; exit 1; }
@@ -83,18 +81,5 @@ for file in install.sh scripts/install.py openwrt/init.d/tesla-viewer \
     }
 done
 
-zip="$root/dist/tesla-sentry-f50-$version.zip"
-rm -f "$zip"
-python3 - "$pkg" "$root/openwrt/apk/install.sh" "$zip" <<'PY'
-import os
-import sys
-import zipfile
-
-pkg, helper, out = sys.argv[1:4]
-with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
-    archive.write(pkg, os.path.basename(pkg))
-    archive.write(helper, 'install.sh')
-PY
-
 echo "==> 完成"
-ls -lh "$pkg" "$zip"
+ls -lh "$pkg"
