@@ -1,5 +1,5 @@
 {
-  "version": "2026.12.05.013",
+  "version": "2026.12.05.014",
   "date": "2026-12-05",
   "files": [
     "storage_allocation.py",
@@ -7,7 +7,8 @@
     "exfat_volume.py",
     "image_media.py",
     "tesla-live-sync.py",
-    "vpu_codec.py"
+    "vpu_codec.py",
+    "driver_manager.py"
   ],
   "ffmpeg_package": {
     "version": "7.0.2",
@@ -18,6 +19,10 @@
     "source_url": "https://johnvansickle.com/ffmpeg/releases/ffmpeg-7.0.2-arm64-static.tar.xz"
   },
   "notes": [
+    "新增「驱动按当前内核安装/修复」：安装与升级时检测随包 VPU / BBR 模块的 vermagic 是否等于当前 uname -r，不匹配就重新部署并 insmod/modprobe；失败区分模块缺失、版本不匹配、内核未开启对应配置，不影响安装继续",
+    "网页「视频编解码 → 内核驱动」与转码诊断新增检测/一键修复入口，逐模块显示已加载、已内建、未加载、版本不匹配或缺失；修复只处理随包模块与系统已有模块，不编译内核、不改内核配置",
+    "文件系统驱动纳入检测：ext4 / exFAT / F2FS / VFAT 已内建时明确显示「已内建，无需安装」，外置模块按当前内核 modprobe；缺失时说明与挂载 Invalid argument 的关系",
+    "修复 vpu-load.sh 与 vpu_codec.py 写死 5.4.254：改为读取随包 ko 的实际 vermagic，内核变化后提示更准确，避免误判可用/不可用",
     "安装前硬性检查内核：不是 5.4 系列直接中止并提示「硬件编码需要 5.4 内核」，不写入任何文件；源码、apk、离线包三条路径一致",
     "安装/升级自动启用 BBR：加载 tcp_bbr（含随包 ko 回退），拥塞控制设为 bbr、队列规则设为 fq，并写入 sysctl.d 与 iface hotplug 持久化；模块缺失或设置失败只提示、不让安装报错",
     "修复全新设备缺少 /opt 目录时安装中止：先创建 /opt 再发布程序目录，避免 /opt/tesla-sentry 相关 Errno 2",

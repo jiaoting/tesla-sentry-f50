@@ -113,7 +113,7 @@ cp -p "$stage/apk-key.pem" "$pkg/apk-key.pem"
 mkdir -p "$root/dist"
 
 for file in sentry-viewer.py tesla-live-sync.py storage_allocation.py storage_resize.py \
-            exfat_volume.py image_media.py vpu_codec.py \
+            exfat_volume.py image_media.py vpu_codec.py driver_manager.py \
             version.json install.sh uninstall.sh; do
     cp -p "$root/$file" "$pkg/$file"
 done

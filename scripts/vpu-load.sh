@@ -6,7 +6,7 @@
 #   VPU_RUNTIME_DIR   Directory containing ko/, bin/, lib/ (auto-detected near script)
 #   VPU_ANDROID_ROOT  Android chroot rootfs path (default: /opt/mu300/android)
 #   VPU_CHROOT_TARGET Target directory inside chroot (default: /opt/vpu-runtime)
-#   VPU_EXPECTED_KVER Required kernel release string (default: 5.4.254-gb50db5b6224c)
+#   VPU_EXPECTED_KVER Required kernel release string (default: read from vpu.ko vermagic)
 #   VPU_DEV_MODE      Octal mode for synced VPU char devices (default: 0660)
 #   VPU_ENABLE_BBR    Load bundled sch_fq.ko + tcp_bbr.ko and enable BBR+FQ (default: 1; 0 to skip)
 #
@@ -33,7 +33,7 @@ VPU_SRC=$(detect_runtime_dir)
 ANDROID_ROOT="${VPU_ANDROID_ROOT:-/opt/mu300/android}"
 CHROOT_VPU_REL="${VPU_CHROOT_TARGET:-/opt/vpu-runtime}"
 CHROOT_VPU="$ANDROID_ROOT/${CHROOT_VPU_REL#/}"
-EXPECTED_KVER="${VPU_EXPECTED_KVER:-5.4.254-gb50db5b6224c}"
+EXPECTED_KVER="${VPU_EXPECTED_KVER:-}"
 DEV_MODE="${VPU_DEV_MODE:-0660}"
 case "$DEV_MODE" in
     0[0-7][0-7][0-7]|[0-7][0-7][0-7]) ;;
@@ -41,8 +41,24 @@ case "$DEV_MODE" in
 esac
 
 KVER=$(uname -r 2>/dev/null || echo "")
-if [ "$KVER" != "$EXPECTED_KVER" ]; then
-    echo "[vpu-load] unsupported kernel: $KVER (expected $EXPECTED_KVER)" >&2
+
+# vermagic 以随包 ko 实际编译的内核为准，而不是写死版本号：
+# 设备换内核后，用当前内核直接对比模块，避免误判成「支持的 5.4 内核」。
+module_vermagic() {
+    [ -f "$1" ] || return 0
+    LC_ALL=C tr '\000' '\n' < "$1" 2>/dev/null |
+        LC_ALL=C sed -n 's/^vermagic=\([^ ]*\).*/\1/p' | head -n 1
+}
+if [ -z "$EXPECTED_KVER" ]; then
+    for ko in "$VPU_SRC"/ko/*.ko; do
+        [ -f "$ko" ] || continue
+        EXPECTED_KVER=$(module_vermagic "$ko")
+        [ -n "$EXPECTED_KVER" ] && break
+    done
+fi
+[ -n "$EXPECTED_KVER" ] || EXPECTED_KVER="$KVER"
+if [ -z "$KVER" ] || [ "$KVER" != "$EXPECTED_KVER" ]; then
+    echo "[vpu-load] kernel mismatch: running $KVER, module vermagic $EXPECTED_KVER" >&2
     exit 1
 fi
 

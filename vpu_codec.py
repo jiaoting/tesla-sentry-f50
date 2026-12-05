@@ -19,7 +19,7 @@ APP_DIR = os.environ.get("TSF_DIR") or "/opt/tesla-sentry"
 HERE = os.path.dirname(os.path.abspath(__file__))
 ANDROID_ROOT = os.environ.get("TSF_ANDROID_ROOT") or "/opt/mu300/android"
 CHROOT_RUNTIME = os.environ.get("TSF_VPU_CHROOT_DIR") or os.path.join(ANDROID_ROOT, "opt/vpu-runtime")
-EXPECTED_KVER = os.environ.get("TSF_VPU_EXPECTED_KVER") or "5.4.254-gb50db5b6224c"
+EXPECTED_KVER = (os.environ.get("TSF_VPU_EXPECTED_KVER") or "").strip()
 NODES = ("/dev/sprd_vsp", "/dev/vpu_enc0", "/dev/vpu_enc1", "/dev/ion")
 BINARIES = ("vpu_transcode", "vpu_h264_dec", "vpu_h264_enc", "vpu_h265_dec", "vpu_h265_enc")
 LIBS = ("libmemion.so", "libomx_avcdec_hw_sprd.so", "libomx_avcenc_hw_sprd.so",
@@ -84,6 +84,25 @@ def _kver():
         return ""
 
 
+def _module_vermagic():
+    """读取随包 vpu.ko 实际编译的内核版本，避免写死 5.4.254。"""
+    runtime = runtime_dir()
+    path = os.path.join(runtime, "ko", "vpu.ko") if runtime else ""
+    if not path or not os.path.isfile(path):
+        return ""
+    try:
+        with open(path, "rb") as stream:
+            data = stream.read(2 << 20)
+    except OSError:
+        return ""
+    match = re.search(rb"vermagic=([^\s\x00]+)", data)
+    return match.group(1).decode("utf-8", "replace") if match else ""
+
+
+def expected_kver():
+    return EXPECTED_KVER or _module_vermagic()
+
+
 def _load(reason):
     """Run the idempotent loader once every 30 seconds at most."""
     now = time.monotonic()
@@ -103,7 +122,7 @@ def _load(reason):
         env.update({
             "VPU_RUNTIME_DIR": runtime,
             "VPU_ANDROID_ROOT": ANDROID_ROOT,
-            "VPU_EXPECTED_KVER": EXPECTED_KVER,
+            "VPU_EXPECTED_KVER": expected_kver(),
             "VPU_CHROOT_TARGET": "/" + os.path.relpath(CHROOT_RUNTIME, ANDROID_ROOT),
             "VPU_ENABLE_BBR": "0",
         })
@@ -126,12 +145,13 @@ def probe(auto_load=False, refresh=False):
     if not refresh and _CACHE["v"] is not None and now - _CACHE["t"] < 3:
         return _CACHE["v"]
     kver = _kver()
+    expected = expected_kver()
     nodes = _nodes_ready()
     chroot = _chroot_ready()
     runtime = runtime_dir()
     reason = ""
-    if kver and EXPECTED_KVER and kver != EXPECTED_KVER:
-        reason = "内核 %s 与 VPU 模块 vermagic %s 不匹配" % (kver, EXPECTED_KVER)
+    if kver and expected and kver != expected:
+        reason = "内核 %s 与 VPU 模块 vermagic %s 不匹配" % (kver, expected)
     elif not nodes or not chroot:
         # 已经加载好的设备（节点 + chroot 运行时齐全）不需要本地 vpu-runtime 也能编码；
         # 本地 runtime 只在需要首次加载/同步 chroot 时使用。
@@ -144,7 +164,7 @@ def probe(auto_load=False, refresh=False):
         if not reason and (not nodes or not chroot):
             reason = "VPU 模块已加载但设备节点/chroot 运行时仍不完整"
     ok = bool(not reason and nodes and chroot)
-    status = {"available": ok, "kernel": kver, "expected_kernel": EXPECTED_KVER,
+    status = {"available": ok, "kernel": kver, "expected_kernel": expected,
               "nodes": [p for p in NODES if os.path.exists(p)],
               "chroot_ready": chroot, "runtime": runtime,
               "reason": "" if ok else reason}
@@ -158,6 +178,13 @@ def available(auto_load=True):
 
 def warmup():
     probe(auto_load=True, refresh=True)
+
+
+def reset():
+    """清空探测/加载缓存，驱动修复后重新判断硬件是否可用。"""
+    _CACHE.update(t=0.0, v=None)
+    _LOAD_TRY.update(t=0.0, v="")
+    return probe(auto_load=True, refresh=True)
 
 
 def _parse_input(src):

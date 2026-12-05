@@ -20,6 +20,11 @@ import urllib.request
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import storage_allocation
 
+try:
+    import driver_manager
+except ImportError:  # 源码包不完整时不让安装器直接导入失败
+    driver_manager = None
+
 APP = '/opt/tesla-sentry'
 CONF = '/etc/tesla-sentry.conf'
 SERVICES = ('tsf-mount', 'tesla-gadget', 'tesla-live', 'tesla-viewer')
@@ -421,7 +426,8 @@ class Installer:
     def payload(self):
         result = {APP + '/' + name: self.source / name
                   for name in ('sentry-viewer.py', 'tesla-live-sync.py', 'storage_allocation.py',
-                               'storage_resize.py', 'exfat_volume.py', 'image_media.py', 'vpu_codec.py')}
+                               'storage_resize.py', 'exfat_volume.py', 'image_media.py',
+                               'vpu_codec.py', 'driver_manager.py')}
         result[APP + '/version.json'] = self.source / 'version.json'
         apk_key = self.source / 'apk-key.pem'
         if apk_key.is_file():
@@ -1069,6 +1075,32 @@ class Installer:
                     detail = str(exc)
         return detail
 
+    def repair_kernel_modules(self):
+        """按当前内核重新部署随包外置模块并加载；失败只提示，不阻断安装。
+
+        只处理 vpu-runtime 自带的 VPU / BBR 模块，以及系统已有的文件系统模块；
+        不会编译内核，也不会修改内核配置。
+        """
+        if driver_manager is None:
+            print('提示：缺少 driver_manager.py，跳过内核模块检测', flush=True)
+            return {}
+        try:
+            report = driver_manager.repair(
+                sources=[self.source / 'vpu-runtime/ko', self.path(APP) / 'vpu-runtime/ko'],
+                dest_dir=self.path(APP) / 'vpu-runtime/ko')
+        except Exception as exc:  # noqa: BLE001 - 安装不能因驱动诊断中断
+            print('提示：内核模块检测/修复失败（%s），安装继续' % exc, flush=True)
+            return {}
+        for action in report.get('actions') or []:
+            print('驱动：%s' % action, flush=True)
+        if report.get('ok'):
+            print('内核模块检查通过：均为当前内核所需版本且已加载/内建。', flush=True)
+        else:
+            print('提示：内核模块未全部就绪（%s）；不影响程序安装，'
+                  '可在网页「视频编解码 → 内核驱动」再次检测修复。'
+                  % (report.get('msg') or '未知原因'), flush=True)
+        return report
+
     def enable_bbr(self):
         """启用 BBR 是增强项：任何异常只提示，绝不影响安装结果。"""
         try:
@@ -1466,6 +1498,7 @@ class Installer:
                 if path.exists():
                     shutil.rmtree(path)
             lock.rmdir()
+        self.repair_kernel_modules()
         self.enable_bbr()
         print('安装完成。账号 admin；默认密码为空，首次打开网页请按提示设置新密码。')
         print('全新安装未创建车机镜像，也未预设归档区位置。')
@@ -1654,6 +1687,7 @@ class Installer:
                 print('已重启 %s' % service)
             except InstallError as exc:
                 print('提示：%s 未运行或重启失败（%s），可稍后手动启动' % (service, exc))
+        self.repair_kernel_modules()
         self.enable_bbr()
 
     def rollback(self):
