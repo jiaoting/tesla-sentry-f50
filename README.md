@@ -433,6 +433,8 @@ sudo ./openwrt/build-apk.sh
 - `tesla-sentry-f50-<version>.apk`
 - `tesla-sentry-f50-<version>.zip`：release 附件，只含 apk 和 `install.sh`
 
+推送 `v*` 标签时，`.github/workflows/release-apk.yml` 会在 Alpine 容器里重新构建并自动发布 GitHub Release；release 资产只有这个 zip。
+
 ---
 
 ## 安全提示
