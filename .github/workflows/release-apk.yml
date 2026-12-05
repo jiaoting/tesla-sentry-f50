@@ -4,6 +4,8 @@ on:
   push:
     tags:
       - 'v*'
+      # 补发/重发时不移动已发布的 v* 标签，推 release-v* 指向目标版本即可。
+      - 'release-v*'
   workflow_dispatch:
     inputs:
       tag:
@@ -20,6 +22,11 @@ jobs:
       RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Resolve release tag
+        run: |
+          tag="${RELEASE_TAG#release-}"
+          echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
 
       - name: Set up QEMU for arm64 containers
         uses: docker/setup-qemu-action@v3
