@@ -610,9 +610,10 @@ SOCK_TIMEOUT = 30               # 单连接读写超时秒数, 防慢连接长�
 
 # ---------------- 版本与在线升级 (OTA) ----------------
 # 升级方式: 从 GitHub 仓库拉 version.json (清单) 比对版本号, 再下 sentry-viewer.py 覆盖本机文件并重启。
-# 国内直连 raw.githubusercontent 与 fastly/testingcf.jsdelivr 会被 RST 或 TLS 干扰 (实测 1 秒内断开),
-# 下面这几个是逐个实测能通的 (数字为实测耗时); 全部并发竞速, 任一可用即可, 抖动时互相补位。
-APP_VERSION = "2026.12.05.010"
+# 国内直连 raw.githubusercontent 与部分 jsDelivr 节点会被 RST 或 TLS 干扰;
+# 下面的顺序是 2026-12-05 在 F50 实机逐源测速后整理的, 失效镜像已剔除。
+# 全部并发竞速, 任一可用即可; 顺序用于同时成功时选优先级更高的源。
+APP_VERSION = "2026.12.05.015"
 VIEWER_BUILD = APP_VERSION
 OTA_REPOS = ["jiaoting/tesla-sentry-f50"]   # 仅保留作者仓库, 分支仍可选择
 OTA_DEFAULT_REPO = OTA_REPOS[0]
@@ -670,20 +671,25 @@ def ota_set_target(repo, branch=""):
 
 
 def _ota_sources():
-    """按当前仓库/分支生成并发竞速的下载源"""
+    """内置下载源 (2026-12-05 在 F50 设备实测后按可用性与耗时排序)。
+    全部并发竞速, 顺序只用于同时成功时优先选靠前的源; 候选里解析失败、
+    证书不匹配或持续超时的镜像未纳入。ghproxy.net 较慢, 放最后作兜底。"""
     env = os.environ.get("TSF_OTA_SOURCES", "").strip()
     if env:
         return [s.strip().rstrip("/") for s in env.split(",") if s.strip()]
     t = ota_target()
     repo, branch = t["repo"], t["branch"]
     return [
-        "https://ghfast.top/https://raw.githubusercontent.com/%s/%s" % (repo, branch),
-        "https://gcore.jsdelivr.net/gh/%s@%s" % (repo, branch),
-        "https://ghproxy.net/https://raw.githubusercontent.com/%s/%s" % (repo, branch),
         "https://gh-proxy.org/https://raw.githubusercontent.com/%s/%s" % (repo, branch),
+        "https://gcore.jsdelivr.net/gh/%s@%s" % (repo, branch),
         "https://gh-proxy.com/https://raw.githubusercontent.com/%s/%s" % (repo, branch),
-        "https://raw.githubusercontent.com/%s/%s" % (repo, branch),
+        "https://ghfast.top/https://raw.githubusercontent.com/%s/%s" % (repo, branch),
         "https://cdn.jsdelivr.net/gh/%s@%s" % (repo, branch),
+        "https://fastly.jsdelivr.net/gh/%s@%s" % (repo, branch),
+        "https://testingcf.jsdelivr.net/gh/%s@%s" % (repo, branch),
+        "https://quantil.jsdelivr.net/gh/%s@%s" % (repo, branch),
+        "https://raw.githubusercontent.com/%s/%s" % (repo, branch),
+        "https://ghproxy.net/https://raw.githubusercontent.com/%s/%s" % (repo, branch),
     ]
 
 
@@ -747,23 +753,43 @@ def _src_order():
 
 
 def _err_kind(ex):
-    """把网络异常翻成一句人话, 更新页里直接能看出是哪个源被墙/超时/被劫持"""
+    """把网络异常翻成一句人话, 更新页里直接能看出是哪个源被墙/超时/被劫持,
+    以及是连接问题还是 404/清单不存在。"""
     s = str(ex)
     if isinstance(ex, urllib.error.HTTPError):
-        return "HTTP %d" % ex.code
+        if ex.code in (404, 410):
+            return "HTTP %d 文件/清单不存在" % ex.code
+        if ex.code in (401, 403):
+            return "HTTP %d 无权限" % ex.code
+        return "HTTP %d 服务端错误" % ex.code
     if isinstance(ex, socket.timeout) or "timed out" in s:
-        return "超时"
+        return "超时（连不上）"
+    if ("Connection refused" in s or "No route to host" in s
+            or "Network is unreachable" in s or "Connection aborted" in s):
+        return "连不上（连接被拒绝/不可达）"
     if "RemoteDisconnected" in s or "Connection reset" in s or "reset by peer" in s or "EOF occurred" in s:
-        return "连接被阻断"
+        return "连接被重置（连不上）"
     if "CERTIFICATE_VERIFY_FAILED" in s or "certificate verify failed" in s:
-        return "证书被劫持"
+        return "证书校验失败（TLS 被干扰）"
     if "Name does not resolve" in s or "Name or service not known" in s or "getaddrinfo" in s:
-        return "DNS 解析失败"
+        return "DNS 解析失败（连不上）"
     if "BAD_RECORD_MAC" in s or "WRONG_VERSION_NUMBER" in s or "SSL" in s or "TLS" in s:
-        return "TLS 被干扰"
+        return "TLS 被干扰（连不上）"
     if "IncompleteRead" in s or "incomplete" in s.lower():
         return "下载中断"
     return type(ex).__name__
+
+
+# 判定失败属于「连不上/TLS 干扰」还是「404/清单/HTTP 问题」
+_OTA_CONN_ERRORS = ("TLS", "超时", "连接", "DNS", "证书")
+
+
+def _is_conn_error(text):
+    return any(k in (text or "") for k in _OTA_CONN_ERRORS)
+
+
+def _is_http_error(text):
+    return (text or "").startswith("HTTP ") or "文件/清单不存在" in (text or "")
 
 
 def _race_get(path, timeout, limit, validate=None, collect=False, grace=1.0, track=None):
@@ -817,7 +843,10 @@ def _race_get(path, timeout, limit, validate=None, collect=False, grace=1.0, tra
     if not results:
         detail = " · ".join("%s %s" % (urllib.parse.urlsplit(b).netloc, fails.get(b, "无响应"))
                             for b in order)
-        raise RuntimeError("所有下载源均不可用 (%s)" % detail)
+        conn = sum(1 for b in order if _is_conn_error(fails.get(b, "")))
+        http = sum(1 for b in order if _is_http_error(fails.get(b, "")))
+        raise RuntimeError("全部 %d 个更新源均失败（TLS/连接类 %d 个，HTTP/清单类 %d 个）: %s"
+                           % (len(order), conn, http, detail))
     results.sort(key=lambda x: order.index(x[0]))
     base = results[0][0]
     try:   # 记住本次最快的源
@@ -833,6 +862,25 @@ def _vtuple(v):
     for x in re.split(r"[.\-+]", str(v)):
         out.append(int(x) if x.isdigit() else 0)
     return tuple(out) or (0,)
+
+
+def _offline_hint(target=""):
+    """所有在线源都失败时的兜底提示: 明确当前/目标版本, 引导使用离线 .run"""
+    target = str(target or "").strip()
+    want = ("v" + target) if target else "未能获取（所有源都没有返回清单）"
+    name = "tesla-sentry-f50-offline-%s.run" % (target or "<版本>")
+    return ("当前版本 v%s，目标版本：%s；请改用离线 .run 升级：下载 %s 后执行 "
+            "sudo sh %s" % (APP_VERSION, want, name, name))
+
+
+def _last_known_target():
+    """上一次检查缓存里的新版本号; 全部源失败时用它补上「目标版本」"""
+    try:
+        with _OTA_LOCK:
+            version = str((_OTA_CACHE.get("data") or {}).get("version") or "")
+        return version if version and _vtuple(version) > _vtuple(APP_VERSION) else ""
+    except Exception:
+        return ""
 
 
 def _api_manifest(timeout=5):
@@ -907,7 +955,7 @@ def _ota_recheck_worker(key, seq):
             if base == "https://api.github.com":
                 j = _api_manifest(timeout=6)
             else:
-                raw = _http_get(base + "/version.json?ts=%d" % int(time.time()), timeout=6, limit=256 << 10)
+                raw = _http_get(base + "/version.json?ts=%d" % int(time.time()), timeout=9, limit=256 << 10)
                 j = json.loads(raw.decode("utf-8", "replace"))
             if not isinstance(j, dict) or not str(j.get("version") or "").strip():
                 j = None
@@ -994,7 +1042,7 @@ def ota_latest(force=False):
     base = None
     err = ""
     try:
-        res = _race_get("/version.json?ts=%d" % int(now), timeout=6, limit=256 << 10,
+        res = _race_get("/version.json?ts=%d" % int(now), timeout=9, limit=256 << 10,
                         validate=ok, collect=True, grace=1.5)
     except RuntimeError as ex:
         res, err = [], str(ex)
@@ -1020,7 +1068,7 @@ def ota_latest(force=False):
         if j2 and str(j2.get("version") or "").strip():
             raced, base = j2, "https://api.github.com"
         else:
-            raise RuntimeError(err or "下载源返回的清单无法解析")
+            raise RuntimeError("%s；%s" % (err or "下载源返回的清单无法解析", _offline_hint(_last_known_target())))
     # jsDelivr 等镜像的 @main 缓存可能停留在很旧的版本: 比本机还旧就多等一会儿实时源
     stale = _vtuple(raced.get("version")) < _vtuple(APP_VERSION)
     if not fresh and apith.is_alive():
@@ -1844,7 +1892,7 @@ def ota_apply(force=False):
             res = _fetch_viewer()
         except Exception as ex:
             if attempt:
-                return False, "下载失败: %s（已自动重试一次）" % ex
+                return False, "下载失败: %s（已自动重试一次）；%s" % (ex, _offline_hint(latest))
             time.sleep(1.5)
             continue
         picked = next(((b, d) for b, d in res if _viewer_version(d) == latest), None)
@@ -1861,8 +1909,8 @@ def ota_apply(force=False):
     if picked is None:
         seen = sorted({("%s(%s)" % (_viewer_version(d) or "?", urllib.parse.urlsplit(b).netloc))
                        for b, d in res})
-        return False, "版本校验失败 (文件 %s / 清单 %s)；各下载源与 GitHub 实时接口暂未返回与清单一致的完整文件（镜像可能仍在缓存旧版本），请稍后重试或在「更新源」里换一个源" \
-                      % ("、".join(seen) or "?", latest)
+        return False, "版本校验失败 (文件 %s / 清单 %s)；各下载源与 GitHub 实时接口暂未返回与清单一致的完整文件（镜像可能仍在缓存旧版本），请稍后重试或在「更新源」里换一个源；%s" \
+                      % ("、".join(seen) or "?", latest, _offline_hint(latest))
     base, data = picked   # collect=True 返回 (下载源, 文件字节); 文件已通过 _viewer_blob_ok 校验
     # 主程序来自 GitHub API 时说明镜像全在缓存旧版, 模块也必须取同一提交,
     # 否则会拼出「新主程序 + 旧模块」的半残组合。
@@ -1900,10 +1948,10 @@ def ota_apply(force=False):
         if blob is None:
             blob = _api_file("/%s" % name)
         if not blob:
-            return False, "下载模块 %s 失败: 所有下载源与 GitHub 实时接口均未返回可用文件（已自动重试一次）" % name
+            return False, "下载模块 %s 失败: 所有下载源与 GitHub 实时接口均未返回可用文件（已自动重试一次）；%s" % (name, _offline_hint(latest))
         bad = _ota_check_py(name, blob)
         if bad:
-            return False, "下载或校验模块 %s 失败: %s（各源可能缓存了旧文件，请稍后重试或在「更新源」里换一个源）" % (name, bad)
+            return False, "下载或校验模块 %s 失败: %s（各源可能缓存了旧文件，请稍后重试或在「更新源」里换一个源）；%s" % (name, bad, _offline_hint(latest))
         mods.append((name, blob))
     # 3) 组合自检: 主程序 + 模块同目录跑 --ota-check, 等价于"装完之后再启一次"
     err = _ota_stage_check(data, mods)
