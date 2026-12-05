@@ -162,8 +162,21 @@ copy_lib() {
     [ -n "$src" ] || die "缺少运行库: $name"
     cp -L "$src" "$runtime/lib/$name"
 }
-for lib in libblkid.so.1 libeconf.so.0 libuuid.so.1 libext2fs.so.2 libcom_err.so.2 libe2p.so.2; do
+for lib in libblkid.so.1 libeconf.so.0 libuuid.so.1 libext2fs.so.2 libcom_err.so.2 libe2p.so.2 \
+           libsmartcols.so.1; do
     copy_lib "$lib"
+done
+
+# 逐个核对磁盘工具的动态依赖，防止漏拷只有构建机才有的库。
+for tool in losetup blkid.real mkfs.ext4.real flock; do
+    [ -x "$runtime/bin/$tool" ] || continue
+    deps=$(ldd "$runtime/bin/$tool" 2>/dev/null || true)
+    for lib in $(printf '%s\n' "$deps" | awk '$2 == "=>" && $3 ~ /^\// { print $1 }'); do
+        case "$lib" in
+            libc.musl-*|ld-musl-*) continue ;;
+        esac
+        [ -f "$runtime/lib/$lib" ] || die "运行库缺少 $lib（$tool 依赖）"
+    done
 done
 
 # busybox 多合一工具：保留一个 busybox，其余用极小的 sh 包装器。
