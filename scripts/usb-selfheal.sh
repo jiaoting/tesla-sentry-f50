@@ -11,6 +11,7 @@
 [ -f /etc/tesla-sentry.conf ] && . /etc/tesla-sentry.conf
 
 : "${TSF_DIR:=/opt/tesla-sentry}"
+[ -f "$TSF_DIR/tsf-storage.sh" ] && . "$TSF_DIR/tsf-storage.sh"
 : "${TSF_IMG:=$TSF_DIR/teslacam.img}"
 : "${TSF_MNT:=/tmp/teslamnt}"
 : "${TSF_LOG_DIR:=$TSF_DIR}"
@@ -41,8 +42,13 @@ remount_card_if_needed() {
     [ -n "$tsf_dev" ] && [ -b "$tsf_dev" ] || return 1
     [ "$(blkid -o value -s TYPE "$tsf_dev" 2>/dev/null)" = "ext4" ] || return 1
     mkdir -p "$TSF_CARD_MNT" 2>/dev/null || return 1
-    if mount -t ext4 -o noatime "$tsf_dev" "$TSF_CARD_MNT" 2>/dev/null ||
-       mount -t ext4 "$tsf_dev" "$TSF_CARD_MNT" 2>/dev/null; then
+    tsf_mounted=0
+    mount -t ext4 -o noatime "$tsf_dev" "$TSF_CARD_MNT" 2>/dev/null && tsf_mounted=1
+    if [ "$tsf_mounted" = 0 ] && command -v tsf_repair_ext4_features >/dev/null 2>&1 &&
+       tsf_repair_ext4_features "$tsf_dev"; then
+        mount -t ext4 -o noatime "$tsf_dev" "$TSF_CARD_MNT" 2>/dev/null && tsf_mounted=1
+    fi
+    if [ "$tsf_mounted" = 1 ]; then
         mkdir -p "$(dirname "$LOG")" 2>/dev/null || true
         echo "[$(date +%Y-%m-%d\ %H:%M:%S)] selfheal: remounted TF card $tsf_dev -> $TSF_CARD_MNT" >> "$LOG"
         if [ -x /etc/init.d/tesla-live ]; then

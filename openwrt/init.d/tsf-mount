@@ -25,6 +25,7 @@ load_conf() {
 load_conf
 UUID=${TSF_CARD_UUID:-}
 MNT=${TSF_CARD_MNT:-/mnt/sdcard}
+REPAIR_TRIED=0
 # 挂载点防呆: 旧配置若指向系统目录, 覆盖挂载会让设备不可用
 case "$MNT" in
     /|/mnt|/bin|/bin/*|/boot|/boot/*|/dev|/dev/*|/etc|/etc/*|/home|/home/*|\
@@ -89,7 +90,17 @@ mount_card() {
     fi
     [ -n "$DEV" ] && [ -b "$DEV" ] || return 1
     [ "$(blkid -o value -s TYPE "$DEV" 2>/dev/null)" = "ext4" ] || return 1
-    mount -t ext4 -o noatime "$DEV" "$MNT" 2>/dev/null || return 1
+    if ! mount -t ext4 -o noatime "$DEV" "$MNT" 2>/dev/null; then
+        # 5.4 内核不支持 mke2fs 1.47+ 默认开启的 orphan_file, 只清除该特性后重试;
+        # 其它挂载失败原因仍然按失败处理, 不做静默降级。每秒重试时只修复一次。
+        if [ "$REPAIR_TRIED" = 0 ]; then
+            REPAIR_TRIED=1
+            if tsf_repair_ext4_features "$DEV"; then
+                logger -t tsf-mount "cleared unsupported ext4 orphan_file on $DEV, retrying mount"
+            fi
+        fi
+        mount -t ext4 -o noatime "$DEV" "$MNT" 2>/dev/null || return 1
+    fi
     tsf_storage_ready || return 1
     logger -t tsf-mount "mounted $DEV -> $MNT"
     return 0

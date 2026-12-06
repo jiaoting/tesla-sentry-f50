@@ -9340,12 +9340,13 @@ start() {
   sleep %d
   [ -b '%s' ] || exit 0
   mkdir -p '%s'
-  mount '%s' '%s' 2>/dev/null || mount -t auto '%s' '%s'
+  # 只挂 ext4 数据卡, 与 tsf-mount / tsf-storage.sh 的就绪判定保持一致
+  mount -t ext4 -o noatime '%s' '%s' 2>/dev/null
 }
 stop() {
   umount '%s' 2>/dev/null
 }
-""" % (delay, device, mountpoint, device, mountpoint, device, mountpoint, mountpoint)
+""" % (delay, device, mountpoint, device, mountpoint, mountpoint)
     try:
         if enabled:
             with open(CARD_INIT + ".tmp", "w") as f:
@@ -9918,13 +9919,16 @@ def _device_busy_report(dev):
 CARD_EXT4_LABEL = "TESLA_DATA"
 
 
-def _ext4_mkfs_cmd(mkfs, dev, nodiscard=True):
+def _ext4_mkfs_cmd(mkfs, dev, nodiscard=True, no_orphan=True):
     """双 -F 是关键: 只写一次 -F 只放行"参数不合理", 写两次才会在设备仍被内核
     认为已挂载/正在使用时继续格式化; -E nodiscard 跳过 TRIM, 避免已挂载设备上的
     discard 被内核直接拒绝成 Resource busy。"""
     opts = ["-F", "-F"]
     if nodiscard:
         opts += ["-E", "nodiscard"]
+    if no_orphan:
+        # 5.4 内核不认识 mke2fs 1.47+ 默认开启的 orphan_file, 会拒绝可读写挂载。
+        opts += ["-O", "^orphan_file"]
     opts += ["-L", CARD_EXT4_LABEL]
     if os.path.basename(mkfs) == "mke2fs":
         return [mkfs, "-t", "ext4"] + opts + [dev]
@@ -9946,6 +9950,7 @@ def _format_card_ext4(dev):
         raise ValueError("找不到设备 %s，外置卡可能已拔出" % dev)
     mkfs = _ensure_mkfs_ext4(lambda message: _card_job_set(message=message))
     nodiscard = True
+    no_orphan = True
     errors = []
     for attempt in range(1, 7):
         _card_job_set(message=("正在创建 ext4 文件系统…" if attempt == 1
@@ -9968,7 +9973,7 @@ def _format_card_ext4(dev):
             _drop_caches()
             if names:
                 _card_job_set(message="已结束占用该卡的进程：%s，正在格式化…" % "、".join(names[:3]))
-        r = _run_cmd(_ext4_mkfs_cmd(mkfs, dev, nodiscard), timeout=900)
+        r = _run_cmd(_ext4_mkfs_cmd(mkfs, dev, nodiscard, no_orphan), timeout=900)
         out = ((r.stderr or "") + "\n" + (r.stdout or "")).strip()
         if r.returncode == 0:
             _drop_caches()
@@ -9980,6 +9985,10 @@ def _format_card_ext4(dev):
                 continue
             return True
         errors.append(out or ("mkfs 返回 %d" % r.returncode))
+        if no_orphan and re.search(r"orphan_file|unknown filesystem feature|未知.*特性", out, re.I):
+            # 老版本 e2fsprogs 不认识 orphan_file, 去掉后重试
+            no_orphan = False
+            continue
         if nodiscard and re.search(r"invalid|unsupported|unknown option|不支持|非法", out, re.I):
             # 极老的 e2fsprogs 不认识 -E nodiscard, 去掉后立刻再试一次
             nodiscard = False

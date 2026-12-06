@@ -79,7 +79,7 @@ fetch() {
 fetch "$PBS_URL" "$PBS_SHA" "$cache/$PBS_NAME"
 fetch "$FONT_URL" "$FONT_SHA" "$cache/$FONT_NAME"
 
-for tool in flock losetup blkid mke2fs; do
+for tool in flock losetup blkid mke2fs tune2fs; do
     command -v "$tool" >/dev/null 2>&1 || die "缺少构建依赖: $tool（Alpine: apk add flock losetup blkid e2fsprogs）"
 done
 [ -x /bin/busybox ] || die "缺少 /bin/busybox"
@@ -154,7 +154,10 @@ cp -L "$(command -v flock)" "$runtime/bin/flock"
 cp -L "$(command -v losetup)" "$runtime/bin/losetup.real"
 cp -L "$(command -v blkid)" "$runtime/bin/blkid.real"
 cp -L "$(command -v mke2fs)" "$runtime/bin/mkfs.ext4.real"
+cp -L "$(command -v tune2fs)" "$runtime/bin/tune2fs.real"
 cp /etc/mke2fs.conf "$runtime/etc/mke2fs.conf"
+# 5.4 内核不认识 orphan_file, 运行时默认格式化必须关闭该特性
+sed -i 's/,\{0,1\}orphan_file//g' "$runtime/etc/mke2fs.conf"
 
 copy_lib() {
     name=$1
@@ -168,7 +171,7 @@ for lib in libblkid.so.1 libeconf.so.0 libuuid.so.1 libext2fs.so.2 libcom_err.so
 done
 
 # 逐个核对磁盘工具的动态依赖，防止漏拷只有构建机才有的库。
-for tool in losetup.real blkid.real mkfs.ext4.real flock; do
+for tool in losetup.real blkid.real mkfs.ext4.real tune2fs.real flock; do
     [ -x "$runtime/bin/$tool" ] || continue
     deps=$(ldd "$runtime/bin/$tool" 2>/dev/null || true)
     for lib in $(printf '%s\n' "$deps" | awk '$2 == "=>" && $3 ~ /^\// { print $1 }'); do
@@ -205,6 +208,12 @@ cat > "$runtime/bin/mkfs.ext4" <<'EOF'
 dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 LD_LIBRARY_PATH="$dir/../lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
 MKE2FS_CONFIG="$dir/../etc/mke2fs.conf" exec "$dir/mkfs.ext4.real" -t ext4 "$@"
+EOF
+
+cat > "$runtime/bin/tune2fs" <<'EOF'
+#!/bin/sh
+dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+LD_LIBRARY_PATH="$dir/../lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" exec "$dir/tune2fs.real" "$@"
 EOF
 
 cp "$cache/$FONT_NAME" "$runtime/fonts/NotoSansSC.ttf"
@@ -284,7 +293,7 @@ for base, dirs, names in os.walk(runtime):
         with open(path, 'rb') as stream:
             digest = hashlib.sha256(stream.read()).hexdigest()
         files[rel] = {'size': os.path.getsize(path), 'sha256': digest, 'mode': mode}
-required = {'bin/python3', 'bin/ffmpeg', 'bin/ffprobe', 'bin/losetup', 'bin/blkid',
+required = {'bin/python3', 'bin/ffmpeg', 'bin/ffprobe', 'bin/losetup', 'bin/blkid', 'bin/tune2fs',
             'bin/flock', 'bin/mount', 'bin/umount', 'bin/readlink', 'bin/setsid',
             'fonts/NotoSansSC.ttf', 'certs/cacert.pem', 'lib/ld-musl-aarch64.so.1'}
 missing = required - set(files)

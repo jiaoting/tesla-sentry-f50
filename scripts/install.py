@@ -346,7 +346,14 @@ class Installer:
                     except (InstallError, TypeError):
                         pass
             print('正在把 %s 格式化为 ext4（卷标 TESLA_DATA）…' % device, flush=True)
-            run([self.mkfs_ext4_tool(), '-F', '-F', '-L', 'TESLA_DATA', device], timeout=600)
+            mkfs = self.mkfs_ext4_tool()
+            base = [mkfs, '-F', '-F', '-L', 'TESLA_DATA']
+            try:
+                # 5.4 内核不支持 mke2fs 1.47+ 默认开启的 orphan_file; 老版本 e2fsprogs
+                # 不认识该特性名时会失败, 此时退回不带该参数的写法。
+                run(base + ['-O', '^orphan_file', device], timeout=600)
+            except InstallError:
+                run(base + [device], timeout=600)
         self.path(mount).mkdir(parents=True, exist_ok=True)
         row = self.data_mount_row()
         if row and not self.mount_ready(row):
