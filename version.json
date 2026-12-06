@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.05.019",
-  "date": "2026-12-05",
+  "version": "2026.12.06.001",
+  "date": "2026-12-06",
   "files": [
     "storage_allocation.py",
     "storage_resize.py",
@@ -19,6 +19,8 @@
     "source_url": "https://johnvansickle.com/ffmpeg/releases/ffmpeg-7.0.2-arm64-static.tar.xz"
   },
   "notes": [
+    "安装/升级不再包含 BBR：移除随包 tcp_bbr.ko / sch_fq.ko、安装时自动启用 BBR、sysctl.d 与 iface hotplug 持久化写入；5.4 固件本身不提供这两个模块，相关代码与文档一并清理",
+    "内核驱动检测只保留 VPU 与文件系统模块，网页不再显示 BBR 状态；已在设备上写入的 /etc/sysctl.d/99-tsf-bbr.conf 与 /etc/hotplug.d/iface/99-tsf-bbr 不会被安装器删除或修改",
     "在线自动升级默认分支由 F50 改为 dev：网页「设置 → 更新」默认值、OTA 检查分支、install.sh update 默认分支、分支下拉顺序和文档统一跟随 dev；仍可在网页或 --branch 手动选择 F50 等其他分支",
     "升级检查已验证可从 dev 分支读取最新 version.json，离线 .run 与在线升级两条路径都包含本次分支切换",
     "修复 5.4 内核（orphan_file/orphan_present）无法挂载 ext4 外置卡：挂载助手按内核能力自动禁用不支持的 ext4 特性并在失败时回退，避免数据卡掉盘",
@@ -34,12 +36,11 @@
     "所有更新源都失败时明确提示改用离线 .run 升级，并给出当前版本与目标版本；下载主程序或模块失败时同样附带离线兜底说明",
     "修复主程序内置版本号与 version.json 不同步（APP_VERSION 长期停在 2026.12.05.010），避免在线升级把已安装版本误判为旧版本或无法匹配清单",
     "—— 2026.12.05.014 ——",
-    "新增「驱动按当前内核安装/修复」：安装与升级时检测随包 VPU / BBR 模块的 vermagic 是否等于当前 uname -r，不匹配就重新部署并 insmod/modprobe；失败区分模块缺失、版本不匹配、内核未开启对应配置，不影响安装继续",
+    "新增「驱动按当前内核安装/修复」：安装与升级时检测随包 VPU 模块的 vermagic 是否等于当前 uname -r，不匹配就重新部署并 insmod/modprobe；失败区分模块缺失、版本不匹配、内核未开启对应配置，不影响安装继续",
     "网页「视频编解码 → 内核驱动」与转码诊断新增检测/一键修复入口，逐模块显示已加载、已内建、未加载、版本不匹配或缺失；修复只处理随包模块与系统已有模块，不编译内核、不改内核配置",
     "文件系统驱动纳入检测：ext4 / exFAT / F2FS / VFAT 已内建时明确显示「已内建，无需安装」，外置模块按当前内核 modprobe；缺失时说明与挂载 Invalid argument 的关系",
     "修复 vpu-load.sh 与 vpu_codec.py 写死 5.4.254：改为读取随包 ko 的实际 vermagic，内核变化后提示更准确，避免误判可用/不可用",
     "安装前硬性检查内核：不是 5.4 系列直接中止并提示「硬件编码需要 5.4 内核」，不写入任何文件；源码、apk、离线包三条路径一致",
-    "安装/升级自动启用 BBR：加载 tcp_bbr（含随包 ko 回退），拥塞控制设为 bbr、队列规则设为 fq，并写入 sysctl.d 与 iface hotplug 持久化；模块缺失或设置失败只提示、不让安装报错",
     "修复全新设备缺少 /opt 目录时安装中止：先创建 /opt 再发布程序目录，避免 /opt/tesla-sentry 相关 Errno 2",
     "Release 资产调整为只发布离线安装器 .run，不再产出或上传 apk 与 zip",
     "APK 签名修复：发布包改用项目 RSA 签名，首次安装写入 /etc/apk/keys/tesla-sentry-f50.pem；之后 apk add 与网页上传不再报 UNTRUSTED signature",

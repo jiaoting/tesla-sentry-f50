@@ -6,7 +6,7 @@ f2fs/vfat）也可能因为模块缺失或内核未内建而无法挂载。
 
 本模块只做三件事：
 1. 读取当前 ``uname -r`` 与模块 ``vermagic``，判断已加载/未加载/内置/缺失/不匹配；
-2. 把随包自带的 VPU / BBR 模块重新部署到安装目录（不编译内核、不改内核配置）；
+2. 把随包自带的 VPU 模块重新部署到安装目录（不编译内核、不改内核配置）；
 3. 用 ``modprobe`` / ``insmod`` 加载，失败时返回明确原因。
 
 文件系统驱动不随包分发：内核已内建时显示「已内建，无需安装」；内核编为模块
@@ -35,14 +35,8 @@ DEFAULT_SOURCE_DIRS = (
 )
 _MODULE_FILE_RE = re.compile(rb"vermagic=([^\s\x00]+)")
 
-# 加载顺序按依赖排列：网络队列 -> 拥塞控制 -> VPU 内存/电源域 -> VPU 本体 -> 文件系统。
+# 加载顺序按依赖排列：VPU 内存/电源域 -> VPU 本体 -> 文件系统。
 _MODULES = (
-    {"name": "sch_fq", "file": "sch_fq.ko", "label": "fq 队列规则",
-     "group": "网络加速", "bundled": True, "order": 10,
-     "config": ("CONFIG_NET_SCH_FQ",)},
-    {"name": "tcp_bbr", "file": "tcp_bbr.ko", "label": "BBR 拥塞控制",
-     "group": "网络加速", "bundled": True, "order": 11,
-     "config": ("CONFIG_TCP_CONG_BBR",)},
     {"name": "sprd_ion", "file": "sprd-ion.ko", "label": "VPU ION 内存",
      "group": "硬件编码", "bundled": True, "order": 20},
     {"name": "sprd_vpu_pw_domain", "file": "sprd-vpu-pw-domain.ko",
