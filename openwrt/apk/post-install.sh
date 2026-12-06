@@ -5,7 +5,7 @@ set -eu
 
 SRC=/usr/share/tesla-sentry
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
-# apk 事务持锁期间不能再调用 apk; FFmpeg 依赖由本包的 DEPENDS 保证。
+# apk 事务持锁期间不能再调用 apk; FFmpeg 由随包的静态构建提供, 不再依赖系统 ffmpeg 包。
 export TSF_INSTALL_NO_PKG=1
 
 if [ ! -f "$SRC/install.sh" ] || [ ! -f "$SRC/scripts/install.py" ]; then

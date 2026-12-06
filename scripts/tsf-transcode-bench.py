@@ -46,8 +46,8 @@ except ImportError:
 
 # 与 sentry-viewer.py 保持一致的画质档位 (宽, 高, kbps)
 RES_SCALE = {"360p": (480, 360, 520), "480p": (640, 480, 900), "720p": (960, 720, 1500)}
-FFMPEG_CANDIDATES = ["/opt/tsf-ffmpeg/ffmpeg", "/usr/bin/ffmpeg", "/usr/local/bin/ffmpeg"]
-FFPROBE_CANDIDATES = ["/opt/tsf-ffmpeg/ffprobe", "/usr/bin/ffprobe", "/usr/local/bin/ffprobe"]
+FFMPEG_CANDIDATES = ["/opt/tesla-sentry/runtime/bin/ffmpeg", "/usr/bin/ffmpeg", "/usr/local/bin/ffmpeg"]
+FFPROBE_CANDIDATES = ["/opt/tesla-sentry/runtime/bin/ffprobe", "/usr/bin/ffprobe", "/usr/local/bin/ffprobe"]
 ENCODERS = {
     "cpu": {"name": "libx264", "tag": "cpu-x264"},
     "vpu": {"name": "vpu_transcode", "tag": "vpu-hw"},

@@ -1491,9 +1491,10 @@ def _viewer_blob_ok(blob):
 
 # ---------- 运行库自动检测与安装 (安装器与网页更新共用同一套判定) ----------
 DEP_REQUIRED_FILTERS = ("scale", "pad", "fps", "xstack", "setsar", "subtitles")
-DEP_FFMPEG_CANDIDATES = ["/usr/bin/ffmpeg", "/opt/tsf-ffmpeg/ffmpeg",
+# 统一查找顺序: 随包静态构建 -> 系统/固件 -> PATH。离线包在 runtime/bin, apk/源码安装落在 /usr/bin。
+DEP_FFMPEG_CANDIDATES = ["/opt/tesla-sentry/runtime/bin/ffmpeg", "/usr/bin/ffmpeg",
                          "/usr/local/bin/ffmpeg", "ffmpeg"]
-DEP_FFPROBE_CANDIDATES = ["/usr/bin/ffprobe", "/opt/tsf-ffmpeg/ffprobe",
+DEP_FFPROBE_CANDIDATES = ["/opt/tesla-sentry/runtime/bin/ffprobe", "/usr/bin/ffprobe",
                           "/usr/local/bin/ffprobe", "ffprobe"]
 
 
@@ -1799,6 +1800,13 @@ def _install_static_ffmpeg(manifest, target="/usr/bin"):
 def _sync_ffmpeg_package(manifest=None, repair=False):
     """相同 SHA 零下载；系统完整且不受仓库管理时不替换。"""
     with _FFMPEG_PACKAGE_LOCK:
+        # 现有 ffmpeg 已完整且不是仓库托管的版本时直接保留（离线包 runtime/bin 走这里），
+        # 不解析远端清单，也不触发下载。
+        missing, _ffmpeg, _ffprobe = _ffmpeg_dependency_status()
+        state = _ffmpeg_state_read()
+        managed = bool(state.get("sha256"))
+        if not repair and not managed and not missing:
+            return True, "FFmpeg 能力完整，保留现有随包/系统版本"
         if manifest is None:
             local = _ffmpeg_local_manifest()
             local_package = (local or {}).get("ffmpeg_package")
@@ -1806,13 +1814,8 @@ def _sync_ffmpeg_package(manifest=None, repair=False):
                           if isinstance(local_package, dict) else "")
             manifest = local if local_path and os.path.isfile(local_path) else ota_latest(True)
         package = _ffmpeg_package_info(manifest)
-        missing, _ffmpeg, _ffprobe = _ffmpeg_dependency_status()
-        state = _ffmpeg_state_read()
-        managed = bool(state.get("sha256"))
         if state.get("sha256") == package["sha256"] and not missing:
             return True, "FFmpeg 已是仓库版本 %s，无需重复下载" % package["version"]
-        if not repair and not managed and not missing:
-            return True, "系统 FFmpeg 能力完整，保留系统版本"
         try:
             paths = _install_static_ffmpeg(manifest)
             _ffmpeg_refresh_paths(paths["ffmpeg"], paths["ffprobe"])
@@ -6939,8 +6942,8 @@ def log_report():
 
 
 # ---------------- 多路合成导出 (ffmpeg) ----------------
-# F50 是 aarch64/OpenWrt，按版本用 apk/opkg 安装 ffmpeg 到 /usr/bin；
-# 不再优先使用来源不明的 aarch64 静态包。
+# 统一顺序: 随包静态构建 (/opt/tesla-sentry/runtime/bin) -> /usr/bin -> /usr/local/bin -> PATH。
+# 系统/固件自带的 ffmpeg 只作回退, 避免精简构建缺少 libx264/滤镜时静默失效。
 
 
 def _binary_ok(path):
@@ -6963,8 +6966,10 @@ def _pick_bin(env_name, candidates):
     return found or want or candidates[-1]
 
 
-FFMPEG_BIN = _pick_bin("TSF_FFMPEG", ["/usr/bin/ffmpeg", "/opt/tsf-ffmpeg/ffmpeg", "/usr/local/bin/ffmpeg", "ffmpeg"])
-FFPROBE_BIN = _pick_bin("TSF_FFPROBE", ["/usr/bin/ffprobe", "/opt/tsf-ffmpeg/ffprobe", "/usr/local/bin/ffprobe", "ffprobe"])
+FFMPEG_BIN = _pick_bin("TSF_FFMPEG", ["/opt/tesla-sentry/runtime/bin/ffmpeg", "/usr/bin/ffmpeg",
+                                       "/usr/local/bin/ffmpeg", "ffmpeg"])
+FFPROBE_BIN = _pick_bin("TSF_FFPROBE", ["/opt/tesla-sentry/runtime/bin/ffprobe", "/usr/bin/ffprobe",
+                                        "/usr/local/bin/ffprobe", "ffprobe"])
 _FF_OK = {"t": 0.0, "v": None}
 _FF_PROBE = {"t": 0.0, "v": None}
 
@@ -7792,9 +7797,9 @@ def transcode_info(fp, qv):
 def transcode_hint(error):
     text = (error or "").lower()
     if "libx264" in text or "unknown encoder" in text:
-        return "设备 FFmpeg 缺少 H.264 编码器：请执行 %s，再运行 install.sh apply --ffmpeg /usr/bin/ffmpeg" % _pkg_hint(("ffmpeg",))
+        return "设备 FFmpeg 缺少 H.264 编码器：请执行 %s，再运行 install.sh apply --install-deps" % _pkg_hint(("ffmpeg",))
     if "no such file" in text or "not found" in text:
-        return "找不到 FFmpeg：请确认 /usr/bin/ffmpeg 存在，并检查配置里的 TSF_FFMPEG"
+        return "找不到 FFmpeg：请确认 /opt/tesla-sentry/runtime/bin/ffmpeg 或 /usr/bin/ffmpeg 存在，并检查配置里的 TSF_FFMPEG"
     if "invalid data" in text or "moov atom not found" in text:
         return "源视频不完整或已损坏：等片段写完后刷新；仍失败可改用「原画」播放"
     if "no space" in text:

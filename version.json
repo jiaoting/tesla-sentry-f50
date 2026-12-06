@@ -1,5 +1,5 @@
 {
-  "version": "2026.12.06.002",
+  "version": "2026.12.06.003",
   "date": "2026-12-06",
   "files": [
     "storage_allocation.py",
@@ -19,6 +19,11 @@
     "source_url": "https://johnvansickle.com/ffmpeg/releases/ffmpeg-7.0.2-arm64-static.tar.xz"
   },
   "notes": [
+    "FFmpeg 去重：离线 .run 改为构建时直接解压进 runtime/bin，不再同时携带 vendor/ffmpeg 压缩包，包体减少约 18 MB，安装后只保留一份静态 ffmpeg/ffprobe",
+    "apk 移除 depends: ffmpeg，统一使用包内静态构建解包到 /usr/bin，不再额外拉取系统 ffmpeg 包",
+    "统一安装器、网页、vpu_codec 与转码基准脚本的查找顺序：TSF_FFMPEG → /opt/tesla-sentry/runtime/bin → /usr/bin → /usr/local/bin → PATH，系统/固件版本只作回退",
+    "网页依赖修复在随包 ffmpeg 已完整时直接返回，不再解析远端清单或触发下载",
+    "—— 2026.12.06.002 ——",
     "存储设置重构：「外置卡管理」改为「空间管理」，默认挂载点改为 /mnt/tfcard；「空间分配」移到「外置卡信息」右侧，车机 U 盘与归档区改为数字输入，并内置车机 U 盘格式化",
     "归档区分类增加同步开关：关闭后对应分类不再同步到归档区；转码缓存可能落在内置卡，已单独列出容量设置",
     "存储位置统一：内置卡全部使用 /mnt/mmc（镜像在根目录，归档/转码在根目录下），TF 卡全部使用 /mnt/tfcard；未挂载时不向该位置写入",
