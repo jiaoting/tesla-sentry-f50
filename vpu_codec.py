@@ -124,7 +124,6 @@ def _load(reason):
             "VPU_ANDROID_ROOT": ANDROID_ROOT,
             "VPU_EXPECTED_KVER": expected_kver(),
             "VPU_CHROOT_TARGET": "/" + os.path.relpath(CHROOT_RUNTIME, ANDROID_ROOT),
-            "VPU_ENABLE_BBR": "0",
         })
         try:
             proc = subprocess.run(["/bin/sh", loader], env=env, capture_output=True,

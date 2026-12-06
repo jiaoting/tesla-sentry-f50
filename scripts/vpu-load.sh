@@ -8,7 +8,6 @@
 #   VPU_CHROOT_TARGET Target directory inside chroot (default: /opt/vpu-runtime)
 #   VPU_EXPECTED_KVER Required kernel release string (default: read from vpu.ko vermagic)
 #   VPU_DEV_MODE      Octal mode for synced VPU char devices (default: 0660)
-#   VPU_ENABLE_BBR    Load bundled sch_fq.ko + tcp_bbr.ko and enable BBR+FQ (default: 1; 0 to skip)
 #
 # Exits 0 when hardware VPU is ready; exits non-zero safely on unsupported platforms.
 set -u
@@ -171,23 +170,5 @@ done
 for lib in libmemion.so libomx_avcdec_hw_sprd.so libomx_avcenc_hw_sprd.so libomx_hevcdec_hw_sprd.so libomx_hevcenc_hw_sprd.so; do
     [ -f "$CHROOT_VPU/$lib" ] || { echo "[vpu-load] missing library: $CHROOT_VPU/$lib" >&2; exit 1; }
 done
-
-# 6. Best-effort TCP BBR + FQ pacing on matching 5.4.254 kernel (never blocks VPU readiness)
-if [ "${VPU_ENABLE_BBR:-1}" != "0" ]; then
-    [ -f "$VPU_SRC/ko/sch_fq.ko" ] && load_ko sch_fq "$VPU_SRC/ko/sch_fq.ko" 2>/dev/null || true
-    [ -f "$VPU_SRC/ko/tcp_bbr.ko" ] && load_ko tcp_bbr "$VPU_SRC/ko/tcp_bbr.ko" 2>/dev/null || true
-    if grep -qw bbr /proc/sys/net/ipv4/tcp_available_congestion_control 2>/dev/null; then
-        if mod_loaded sch_fq; then
-            cur_qd=$(cat /proc/sys/net/core/default_qdisc 2>/dev/null || echo "")
-            if [ "$cur_qd" = "pfifo_fast" ] || [ "$cur_qd" = "fq_codel" ]; then
-                echo fq > /proc/sys/net/core/default_qdisc 2>/dev/null || true
-            fi
-        fi
-        cur_cc=$(cat /proc/sys/net/ipv4/tcp_congestion_control 2>/dev/null || echo "")
-        if [ "$cur_cc" = "cubic" ] || [ "$cur_cc" = "reno" ]; then
-            echo bbr > /proc/sys/net/ipv4/tcp_congestion_control 2>/dev/null || true
-        fi
-    fi
-fi
 
 exit 0

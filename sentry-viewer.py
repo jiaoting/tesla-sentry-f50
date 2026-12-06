@@ -643,7 +643,7 @@ SOCK_TIMEOUT = 30               # 单连接读写超时秒数, 防慢连接长�
 # 国内直连 raw.githubusercontent 与部分 jsDelivr 节点会被 RST 或 TLS 干扰;
 # 下面的顺序是 2026-12-05 在 F50 实机逐源测速后整理的, 失效镜像已剔除。
 # 全部并发竞速, 任一可用即可; 顺序用于同时成功时选优先级更高的源。
-APP_VERSION = "2026.12.06.001"
+APP_VERSION = "2026.12.06.002"
 VIEWER_BUILD = APP_VERSION
 OTA_REPOS = ["jiaoting/tesla-sentry-f50"]   # 仅保留作者仓库, 分支仍可选择
 OTA_DEFAULT_REPO = OTA_REPOS[0]
@@ -3116,7 +3116,7 @@ HTML = r"""<!DOCTYPE html>
     </div>
     <section class="storage-quota" style="margin-top:16px">
       <h3>内核驱动</h3>
-      <div class="hint">随包外置模块（VPU / BBR）会按当前内核重新部署并加载；ext4 / exFAT / F2FS / VFAT 若已内建会显示「已内建，无需安装」。修复只处理随包模块和系统已有模块，不编译内核、不修改内核配置。</div>
+      <div class="hint">随包外置模块（VPU）会按当前内核重新部署并加载；ext4 / exFAT / F2FS / VFAT 若已内建会显示「已内建，无需安装」。修复只处理随包模块和系统已有模块，不编译内核、不修改内核配置。</div>
       <div class="sync-line"><span>当前内核</span><b id="drv-kernel">—</b></div>
       <div id="drv-list" style="margin:8px 0 0"></div>
       <div class="updbtns">

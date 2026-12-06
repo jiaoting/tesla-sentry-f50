@@ -332,7 +332,7 @@ ls -l /dev/sprd_vsp /dev/vpu_enc0 /dev/vpu_enc1 /dev/ion 2>/dev/null
 lsmod | grep -E 'vpu|sprd_ion|unisoc_iommu|apsys_dvfs'
 ls -l /opt/tesla-sentry/vpu-runtime/ko /opt/tesla-sentry/vpu-runtime/bin 2>/dev/null
 ls -l /opt/mu300/android/opt/vpu-runtime 2>/dev/null | head
-VPU_RUNTIME_DIR=/opt/tesla-sentry/vpu-runtime VPU_ENABLE_BBR=0 sh /opt/tesla-sentry/scripts/vpu-load.sh; echo rc=$?
+VPU_RUNTIME_DIR=/opt/tesla-sentry/vpu-runtime sh /opt/tesla-sentry/scripts/vpu-load.sh; echo rc=$?
 python3 -c "import sys; sys.path.insert(0,'/opt/tesla-sentry'); import vpu_codec; print(vpu_codec.probe(auto_load=True))"
 ```
 
