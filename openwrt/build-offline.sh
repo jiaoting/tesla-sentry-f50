@@ -97,7 +97,7 @@ trap 'rm -rf "$stage"' EXIT INT TERM
 
 pkg="$stage/tesla-sentry-f50-offline-$version"
 runtime="$pkg/runtime"
-mkdir -p "$pkg/scripts" "$pkg/openwrt/init.d" "$pkg/vendor/ffmpeg" \
+mkdir -p "$pkg/scripts" "$pkg/openwrt/init.d" \
     "$runtime/bin" "$runtime/lib" "$runtime/fonts" "$runtime/certs" "$runtime/etc"
 
 if [ -n "$sign_pub" ]; then
@@ -121,7 +121,6 @@ done
 cp -p "$root"/scripts/* "$pkg/scripts/"
 cp -a "$root"/vpu-runtime "$pkg/vpu-runtime"
 cp -p "$root"/openwrt/init.d/* "$pkg/openwrt/init.d/"
-cp -p "$root"/vendor/ffmpeg/*.tar.xz "$pkg/vendor/ffmpeg/"
 chmod 755 "$pkg"/scripts/*.py "$pkg"/scripts/*.sh "$pkg"/vpu-runtime/bin/*
 
 # ---- 便携 CPython（aarch64 musl，自带标准库，仅依赖系统 musl 加载器）----
@@ -140,9 +139,9 @@ rm -f "$runtime"/lib/python3.12/lib-dynload/_tkinter*.so
 rm -rf "$runtime"/lib/python3.12/config-*
 find "$runtime/lib/python3.12" -type d -name __pycache__ -exec rm -rf {} \; 2>/dev/null || true
 
-# ---- FFmpeg/ffprobe（仓库自带静态 aarch64 构建）----
+# ---- FFmpeg/ffprobe（仓库自带静态 aarch64 构建，只解压进 runtime，包内不再重复携带压缩包）----
 rm -rf "$stage/ffmpeg" && mkdir -p "$stage/ffmpeg"
-xz -dc "$pkg"/vendor/ffmpeg/*.tar.xz | tar -xf - -C "$stage/ffmpeg"
+xz -dc "$root"/vendor/ffmpeg/*.tar.xz | tar -xf - -C "$stage/ffmpeg"
 ffdir=$(find "$stage/ffmpeg" -mindepth 1 -maxdepth 1 -type d -name 'ffmpeg-*' | head -n 1)
 [ -n "$ffdir" ] || die "FFmpeg 压缩包目录结构不符合预期"
 cp "$ffdir/ffmpeg" "$runtime/bin/ffmpeg"

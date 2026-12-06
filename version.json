@@ -1,5 +1,5 @@
 {
-  "version": "2026.12.06.003",
+  "version": "2026.12.06.004",
   "date": "2026-12-06",
   "files": [
     "storage_allocation.py",
@@ -24,6 +24,11 @@
     "启动项统一为 tesla- 前缀：tsf-mount 改名 tesla-mount；移除网页生成的 tesla_mount_sdcard init 脚本，开机挂载统一由 tesla-mount 负责；升级自动停用并清理旧服务与 rc.d 链接",
     "「内核驱动检测」并入「转码诊断」，不再单独占卡片；驱动状态、检测/修复按钮在诊断区仍可使用",
     "「实际用量」增加内置卡总容量与当前空闲显示；界面「储存卡/存储卡」文案统一改为「外置TF卡」",
+    "—— 2026.12.06.003 ——",
+    "FFmpeg 去重：离线 .run 改为构建时直接解压进 runtime/bin，不再同时携带 vendor/ffmpeg 压缩包，包体减少约 18 MB，安装后只保留一份静态 ffmpeg/ffprobe",
+    "apk 移除 depends: ffmpeg，统一使用包内静态 ffmpeg/ffprobe，不再额外拉取系统 ffmpeg 包",
+    "统一安装器、网页、vpu_codec 与转码基准脚本的查找顺序：TSF_FFMPEG → /opt/tesla-sentry/runtime/bin → /usr/bin → /usr/local/bin → PATH，系统/固件版本只作回退",
+    "网页依赖修复在随包 ffmpeg 已完整时直接返回，不再解析远端清单或触发下载",
     "—— 2026.12.06.002 ——",
     "存储设置重构：「外置卡管理」改为「空间管理」，默认挂载点改为 /mnt/tfcard；「空间分配」移到「外置卡信息」右侧，车机 U 盘与归档区改为数字输入，并内置车机 U 盘格式化",
     "归档区分类增加同步开关：关闭后对应分类不再同步到归档区；转码缓存可能落在内置卡，已单独列出容量设置",

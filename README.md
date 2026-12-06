@@ -133,7 +133,7 @@ sudo sh tesla-sentry-f50-offline-<version>.run
 
 离线安装与源码安装最终都会调用仓库原有的 `install.sh`/`scripts/install.py`，完成程序落盘、`/etc/tesla-sentry.conf` 配置、procd 服务注册并启动服务。安装逻辑与源码安装一致，不会自动格式化或挂载未准备的数据卡；需要 `--init-card` 时请使用下面的源码安装方式。
 
-离线包会把约 200 MB 运行库复制到 `/opt/tesla-sentry/runtime`，请先确认 `/opt` 空间充足。
+离线包只在 `/opt/tesla-sentry/runtime/bin` 保留一份 FFmpeg/ffprobe，不再额外携带 `vendor/ffmpeg` 压缩包；安装时会把约 200 MB 运行库复制到 `/opt/tesla-sentry/runtime`，请先确认 `/opt` 空间充足。
 
 ### 3. 源码安装
 
@@ -316,7 +316,7 @@ sudo ./uninstall.sh --purge
 
 ### 配置优先级与文件
 
-运行时路径优先级为：**显式环境变量 > `/etc/tesla-sentry.conf` > 代码默认值**。网页保存的播放、保留、存储和推送设置写入对应 JSON 文件后，通常优先于静态回退值。
+运行时路径优先级为：**显式环境变量 > `/etc/tesla-sentry.conf` > 代码默认值**。网页保存的播放、保留、存储和推送设置写入对应 JSON 文件后，通常优先于静态回退值。FFmpeg 的统一查找顺序为：`TSF_FFMPEG` → `/opt/tesla-sentry/runtime/bin/ffmpeg`（随包静态版）→ `/usr/bin/ffmpeg` → `/usr/local/bin/ffmpeg` → `PATH`；系统版本只在随包版本缺失时回退。
 
 | 文件 | 用途 |
 |---|---|
@@ -442,6 +442,8 @@ sudo ./openwrt/build-offline.sh
 产物在 `dist/`：
 
 - `tesla-sentry-f50-offline-<version>.run`：自解压安装器，执行 `sudo sh ...run`，不依赖 git 或在线下载
+
+离线包不再重复打包 `vendor/ffmpeg` 压缩包（改为构建时直接解压进 `runtime/bin`），`.run` 体积比旧版减少约 18 MB；安装后设备上也只在 `runtime/bin` 保留一份 ffmpeg/ffprobe。apk 不再依赖系统 `ffmpeg` 包，改由包内静态构建解包到 `/usr/bin`。
 
 公钥会随包写入 `/opt/tesla-sentry/apk-key.pem`，安装时同步到 `/etc/apk/keys/tesla-sentry-f50.pem`；如需覆盖，可在构建时设置 `APK_SIGN_PUBKEY` 指向公钥文件。
 

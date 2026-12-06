@@ -447,7 +447,8 @@ class Installer:
         if apk_key.is_file():
             result[APP + '/apk-key.pem'] = apk_key
         package = ffmpeg_package(self.source)
-        if package:
+        # 离线包只带 runtime/bin 里已解压的一份 ffmpeg，不再重复携带压缩包。
+        if package and (self.source / package['path']).is_file():
             result[APP + '/' + package['path']] = self.source / package['path']
         runtime_root = self.source / 'vpu-runtime'
         if runtime_root.is_dir():
@@ -543,12 +544,16 @@ class Installer:
           - 视频路径四键 (VIDEO_ROOT/IMG/ARCHIVE/TRANSCODE) 优先取新派生值,
             其他参数 (PORT/IDLE/GADGET/FFMPEG 等) 旧 conf 有就继承
         """
-        # F50 推荐按 OpenWrt 版本用 apk/opkg 安装 ffmpeg；未显式指定时把配置固定到 /usr/bin。
-        # 只写真正可执行的路径, 避免把损坏的 /usr/bin/ffmpeg 写进配置。
+        # 随包静态构建优先（离线 runtime/bin 或 apk 解包后的 /usr/bin），系统版本只作回退。
+        # 只写真正可执行的文件, 避免把损坏的 ffmpeg 写进配置。
         def pick(name, standard):
             explicit = getattr(self.args, name)
             if explicit and self.executable(explicit):
                 return explicit
+            if self.runtime:
+                bundled = self.runtime / 'bin' / name
+                if bundled.is_file() and os.access(bundled, os.X_OK):
+                    return str(bundled)
             if self.executable(standard):
                 return standard
             return self.device[name]
@@ -720,10 +725,10 @@ class Installer:
             return False
 
     def resolve_binary(self, name):
-        """按 --ffmpeg/--ffprobe -> /usr/bin (apk 安装) -> PATH -> /opt/mu300 的顺序找可执行文件。
-        F50 是 aarch64/OpenWrt，按版本用 `apk add`/`opkg install` 安装；/usr/bin 的包与系统 ABI 一致，
-        不要优先使用来源不明的 aarch64 静态包。显式指定的路径也要确认文件存在且可执行，
-        否则会把不存在的 /usr/bin/ffmpeg 当成可用路径，后面执行时报 FileNotFoundError。"""
+        """按 --ffmpeg/--ffprobe -> 随包运行库 -> /usr/bin -> PATH -> /opt/mu300 找可执行文件。
+        随包静态构建优先（离线包的 runtime/bin，或 apk/源码安装解包后的 /usr/bin），
+        系统/固件提供的版本只作回退。显式指定的路径也要确认文件存在且可执行，
+        否则会把不存在的路径当成可用路径，后面执行时报 FileNotFoundError。"""
         binary = getattr(self.args, name)
         if binary and not self.executable(binary):
             if binary not in self.warned:
@@ -731,12 +736,16 @@ class Installer:
                 print('提示：--%s 指定的 %s 不存在或不可执行，改为自动查找/安装'
                       % (name, binary), flush=True)
             binary = None
+        if not binary and self.runtime:
+            bundled = self.runtime / 'bin' / name
+            if bundled.is_file() and os.access(bundled, os.X_OK):
+                binary = str(bundled)
         if not binary:
             standard = '/usr/bin/' + name
             if self.path(standard).is_file() and os.access(self.path(standard), os.X_OK):
                 binary = standard
         if not binary:
-            binary = self.tool(name)
+            binary = shutil.which(name)
         if not binary and self.executable('/opt/mu300/ffmpeg/' + name):
             binary = '/opt/mu300/ffmpeg/' + name
         if not binary or not re.fullmatch(r'/[A-Za-z0-9_./-]+', binary):
@@ -1192,8 +1201,9 @@ class Installer:
             if uuid and not re.fullmatch(r'[A-Za-z0-9-]+', uuid):
                 uuid = ''
         package = ffmpeg_package(self.source)
+        has_archive = bool(package and (self.source / package['path']).is_file())
         app_bytes = (sum(info['size'] for info in runtime_files.values()) + 128 * 1024 * 1024
-                     + (package['size'] if package else 0))
+                     + (package['size'] if has_archive else 0))
         try:
             opt_free = shutil.disk_usage(self.path('/opt')).free
         except OSError:

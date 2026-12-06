@@ -219,8 +219,11 @@ def build_transcode_cmd(src, out_path, width, height, fps, bitrate_kbps, codec,
         os.makedirs(out_dir, exist_ok=True)
     except OSError:
         return None
-    ffmpeg = os.environ.get("TSF_FFMPEG") or shutil.which("ffmpeg") or "/usr/bin/ffmpeg"
-    if not os.path.isfile(ffmpeg):
+    ffmpeg = os.environ.get("TSF_FFMPEG") or next(
+        (path for path in ("/opt/tesla-sentry/runtime/bin/ffmpeg", "/usr/bin/ffmpeg",
+                           "/usr/local/bin/ffmpeg") if os.path.isfile(path)), "")
+    ffmpeg = ffmpeg or shutil.which("ffmpeg") or ""
+    if not ffmpeg or not os.path.isfile(ffmpeg):
         return None
     video_tmp = out_path + ".vpu.mp4"
     vpu_args = [

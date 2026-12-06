@@ -296,6 +296,8 @@ HTTP 层按 1.1 协议工作：GET/HEAD 响应复用 TCP 连接，文本/JSON �
 
 OTA 以 `version.json` 为清单，默认目标为作者仓库的 `dev` 分支。更新过程包括多源竞速、下载大小限制、Python 模块自检、主程序与配套模块发布、原子替换、服务重启和探活；失败时利用升级前备份回滚。FFmpeg 包有独立架构、路径、大小和 SHA-256 校验，与主程序更新解耦。
 
+FFmpeg 只保留一份随包静态构建：离线包解压在 `/opt/tesla-sentry/runtime/bin`，apk 解包到 `/usr/bin`，不再同时拉取系统 `ffmpeg` 包。所有调用点（安装器、网页、VPU 转码与转码基准脚本）统一按 `TSF_FFMPEG` → 随包静态版 → `/usr/bin` → `/usr/local/bin` → `PATH` 查找，系统/固件版本只作回退。
+
 命令行还提供 `sudo ./install.sh update`：默认拉取更新分支 `dev`（`--branch` 可指定，网页保存的更新分支次之）；当前目录是 git 仓库时执行 fetch + 快进合并，只传输增量，否则下载仓库压缩包到临时目录再安装。两条路径最终都调用 `scripts/install.py` 原地升级，保留镜像、录像、账号、设置与离线运行库。
 
 ## 13. 源码阅读索引

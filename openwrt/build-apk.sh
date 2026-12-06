@@ -105,7 +105,7 @@ apk mkpkg \
     --info "origin:tesla-sentry-f50" \
     --info "url:https://github.com/jiaoting/tesla-sentry-f50" \
     --info "maintainer:jiaoting" \
-    --info "depends:python3 ffmpeg blkid flock losetup e2fsprogs" \
+    --info "depends:python3 blkid flock losetup e2fsprogs" \
     --script "post-install:$root/openwrt/apk/post-install.sh" \
     --script "post-upgrade:$root/openwrt/apk/post-install.sh" \
     --script "pre-deinstall:$root/openwrt/apk/pre-deinstall.sh" \
