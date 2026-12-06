@@ -1,5 +1,5 @@
 {
-  "version": "2026.12.05.018",
+  "version": "2026.12.05.019",
   "date": "2026-12-05",
   "files": [
     "storage_allocation.py",
@@ -19,6 +19,10 @@
     "source_url": "https://johnvansickle.com/ffmpeg/releases/ffmpeg-7.0.2-arm64-static.tar.xz"
   },
   "notes": [
+    "在线自动升级默认分支由 F50 改为 dev：网页「设置 → 更新」默认值、OTA 检查分支、install.sh update 默认分支、分支下拉顺序和文档统一跟随 dev；仍可在网页或 --branch 手动选择 F50 等其他分支",
+    "升级检查已验证可从 dev 分支读取最新 version.json，离线 .run 与在线升级两条路径都包含本次分支切换",
+    "修复 5.4 内核（orphan_file/orphan_present）无法挂载 ext4 外置卡：挂载助手按内核能力自动禁用不支持的 ext4 特性并在失败时回退，避免数据卡掉盘",
+    "—— 2026.12.05.018 ——",
     "修复驱动修复的 VPU 加载顺序：先加载原厂 unisoc_iommu / apsys_dvfs，再加载随包 sprd-ion / 电源域 / vpu；旧顺序会在 ion 已加载后补依赖，vpu 报 Unknown symbol 并可能导致内核崩溃、整机掉线",
     "VPU 依赖缺失或无法按序准备时，驱动修复只报告原因并跳过 VPU，不再冒险 insmod；网页状态会明确提示缺少 unisoc_iommu / apsys_dvfs",
     "修复 .016 在已有安装上升级时写 installation.json 报 File exists 并中止：升级标记改为原子替换，不再使用独占创建",

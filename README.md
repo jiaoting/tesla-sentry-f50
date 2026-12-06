@@ -55,7 +55,7 @@
 | 免拷贝直读 | 归档未完成时直接按簇链读取车机虚拟 U 盘，实时预览、最近 1 小时、哨兵与手动保存都不再双份复制；支持 Range/HEAD |
 | 录像保护 | 全分类一键锁定（含最近 1 小时），直读片段锁定后自动存入归档区防循环覆盖；支持删除墓碑、防回灌和重复片段硬链接去重 |
 | 事件推送 | 飞书私聊/群机器人、微信文字提醒（爱语飞飞/Server酱）、Bark；支持测试、延迟和失败重试 |
-| 在线升级 | 按 `version.json` 检查和更新；内置源按实机测速排序、并发竞速与顺序兜底，逐源区分 TLS/连接与 404/清单错误，全部失败时提示离线 `.run` |
+| 在线升级 | 默认跟随 `dev` 分支，按 `version.json` 检查和更新；内置源按实机测速排序、并发竞速与顺序兜底，逐源区分 TLS/连接与 404/清单错误，全部失败时提示离线 `.run` |
 | 登录保护 | 首次设置密码，HMAC 登录 Cookie、HTTP Basic 兼容、失败限速；页面、媒体和 API 统一鉴权 |
 | 界面个性化 | 深浅主题、默认/像素风格、品牌名称与图标、多语言、外网默认画质和地址格式 |
 
@@ -160,11 +160,11 @@ sudo ./install.sh install --install-deps
 sudo ./install.sh apply --install-deps \
   --ffmpeg /usr/bin/ffmpeg --ffprobe /usr/bin/ffprobe
 
-# 从 GitHub 拉取最新仓库并原地升级（默认主分支 F50，保留数据）
+# 从 GitHub 拉取最新仓库并原地升级（默认更新分支 dev，保留数据）
 sudo ./install.sh update
 
-# 指定分支更新
-sudo ./install.sh update --branch dev
+# 指定其他分支更新
+sudo ./install.sh update --branch <分支名>
 
 # 升级后网页无法启动时，恢复最近一次升级前备份
 sudo ./install.sh rollback
@@ -191,8 +191,8 @@ python3 scripts/install.py --help
 | `check` / `--check` | 只读预检 |
 | `apply` / `--apply` | 安装或更新文件，不默认启动 |
 | `install` | 安装并启动；也是 `install.sh` 默认动作 |
-| `update` | 拉取最新仓库并原地升级：默认主分支 `F50`，本地是 git 仓库时用 fetch + 快进合并，否则下载压缩包；保留镜像、录像、账号与设置 |
-| `update --branch NAME` | 指定更新分支，例如 `update --branch dev`；未指定时依次使用 `TSF_OTA_BRANCH`、网页「更新」保存的分支，最后回落到主分支 `F50` |
+| `update` | 拉取最新仓库并原地升级：默认更新分支 `dev`，本地是 git 仓库时用 fetch + 快进合并，否则下载压缩包；保留镜像、录像、账号与设置 |
+| `update --branch NAME` | 指定更新分支，例如 `update --branch <分支名>`；未指定时依次使用 `TSF_OTA_BRANCH`、网页「更新」保存的分支，最后回落到默认分支 `dev` |
 | `rollback` / `--rollback` | 回滚程序与配置备份 |
 | `--start` | 与 `apply` 搭配，安装后启动 |
 | `--init-card` | 显式允许格式化并挂载未初始化的数据卡 |
@@ -221,8 +221,8 @@ python3 scripts/install.py --help
 # git 仓库会 fetch + 快进合并（只拉增量）；不是仓库时自动下载压缩包
 sudo ./install.sh update
 
-# 指定分支（不指定时优先用网页「更新」保存的分支，否则主分支 F50）
-sudo ./install.sh update --branch dev
+# 指定分支（不指定时优先用网页「更新」保存的分支，否则默认更新分支 dev）
+sudo ./install.sh update --branch <分支名>
 
 # 传统方式：先手动 git pull 再重新安装
 git pull
@@ -357,7 +357,7 @@ sudo ./uninstall.sh --purge
 | `TSF_MEDIA_CONN` | 媒体流并发上限，默认 `16` |
 | `TSF_IDLE` | 允许写入 Boombox 音频前的镜像空闲秒数，默认 `600` |
 | `TSF_USB_LOCK` | USB 跨进程互斥锁，默认 `/tmp/tsf-usb.lock` |
-| `TSF_OTA_BRANCH` | OTA 分支，默认 `F50` |
+| `TSF_OTA_BRANCH` | OTA 分支，默认 `dev` |
 | `TSF_OTA_SOURCES` | 逗号分隔的自定义 OTA 根地址列表；设置后替代内置源 |
 
 不建议为追求速度长期把线程数拉满。修改配置后重启对应服务：
@@ -426,7 +426,7 @@ iOS 原生全屏及元素全屏的系统手势会在放大后平移时退出。�
 
 页面会逐个列出每个更新源的失败原因，并区分「TLS 被干扰 / 连不上」（TLS 干扰、证书校验失败、超时、连接重置、DNS 失败）与「404 / 清单不存在」。如果所有源都失败，页面会提示当前版本与目标版本，并建议下载对应的离线安装器 `tesla-sentry-f50-offline-<version>.run`，在设备上执行 `sudo sh ...run` 完成升级。
 
-也可以在设备的仓库目录直接用命令行更新：`sudo ./install.sh update`（默认主分支 `F50`，`--branch` 可指定分支；git 仓库增量合并，否则下载压缩包）。卡住时用 `sudo sh -x ./install.sh update` 观察停在哪一步。升级后服务异常时使用 `sudo ./install.sh rollback`；仍无法恢复时按故障排查文档收集日志。
+也可以在设备的仓库目录直接用命令行更新：`sudo ./install.sh update`（默认更新分支 `dev`，`--branch` 可指定分支；git 仓库增量合并，否则下载压缩包）。卡住时用 `sudo sh -x ./install.sh update` 观察停在哪一步。升级后服务异常时使用 `sudo ./install.sh rollback`；仍无法恢复时按故障排查文档收集日志。
 
 ---
 

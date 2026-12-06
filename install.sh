@@ -5,14 +5,14 @@
 #   sudo ./install.sh check              # 仅预检 (只读): Python / ffmpeg / libx264 / 运行库 / USB Gadget / exFAT
 #   sudo ./install.sh apply              # 预检 + 安装
 #   sudo ./install.sh install            # 预检 + 安装 + 启动服务
-#   sudo ./install.sh update             # 拉取主分支最新仓库并原地升级 (保留数据)
-#   sudo ./install.sh update --branch dev  # 指定分支
+#   sudo ./install.sh update             # 拉取默认更新分支 (dev) 最新仓库并原地升级 (保留数据)
+#   sudo ./install.sh update --branch <分支名>  # 指定其他分支
 #   sudo ./install.sh rollback           # 回滚到最近一次升级前的程序与配置 (网页打不开时用)
 #   sudo ./install.sh install --init-card  # 显式允许安装时格式化并挂载未初始化的数据盘
 #   sudo ./install.sh --help             # 查看参数
 #
 # update 的分支优先级: --branch 参数 > TSF_OTA_BRANCH 环境变量 >
-# 网页「更新」里保存的更新分支 (/opt/tesla-sentry/ota-target.json) > 主分支 F50。
+# 网页「更新」里保存的更新分支 (/opt/tesla-sentry/ota-target.json) > 默认更新分支 dev。
 # 当前目录是 git 仓库时执行 fetch + 快进合并, 只拉取增量; 否则下载仓库压缩包再安装。
 #
 # 安装器不会自动挂载或格式化数据盘 (TF 卡): 已挂载的 ext4 卡直接使用,
@@ -25,8 +25,8 @@ say() { printf '\033[1;32m==>\033[0m %s\n' "$*"; }
 die() { printf '\033[1;31m[ERROR]\033[0m %s\n' "$*" >&2; exit 1; }
 
 UPDATE_REPO="jiaoting/tesla-sentry-f50"
-UPDATE_MAIN_BRANCH="F50"    # GitHub 仓库的主分支
-UPDATE_BRANCH=""            # 空 = 主分支或已保存的指定分支
+UPDATE_MAIN_BRANCH="dev"    # 默认更新分支 (跟随 dev)
+UPDATE_BRANCH=""            # 空 = 默认分支或已保存的指定分支
 
 # OpenWrt 25.12 起改用 apk, 24.10 及更早仍是 opkg; 只用于提示, 不在这里改系统
 ow_ver=$(sed -n "s/^DISTRIB_RELEASE=['\"]*\([0-9][0-9.]*\).*/\1/p" /etc/openwrt_release 2>/dev/null | head -n1)
@@ -83,7 +83,7 @@ fi
 # 整个更新流程放在函数里: 函数体在拉取/合并前已解析完毕,
 # 即使合并改写了 install.sh 本身, 也不会出现读到一半文件变化的问题。
 run_update() {
-    # ---- 分支解析: --branch > 环境变量 > 网页保存的更新分支 > 主分支 ----
+    # ---- 分支解析: --branch > 环境变量 > 网页保存的更新分支 > 默认分支 dev ----
     if [ -z "$UPDATE_BRANCH" ]; then
         UPDATE_BRANCH="${TSF_OTA_BRANCH:-}"
     fi

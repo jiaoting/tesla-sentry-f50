@@ -448,7 +448,7 @@ tail -n 100 /mnt/sdcard/tesla-sentry/logs/tesla-live.log
 
 ## 12. OTA 检查、升级或回滚失败
 
-1. 确认当前 OTA 分支和 `version.json` 来源符合预期。默认分支为 `F50`，自定义 `TSF_OTA_SOURCES` 后会替代内置源。
+1. 确认当前 OTA 分支和 `version.json` 来源符合预期。默认分支为 `dev`，自定义 `TSF_OTA_SOURCES` 后会替代内置源。
 2. 查看更新页面列出的逐源错误，检查 DNS、TLS、系统时间、下载源可达性和剩余空间。
 3. 如果只有某个源失败，先修复该源或恢复可用源列表，不要反复下载不明镜像。
 4. 升级后网页无法启动时，保留 `logread` 错误，再执行：
@@ -458,14 +458,14 @@ tail -n 100 /mnt/sdcard/tesla-sentry/logs/tesla-live.log
 /etc/init.d/tesla-viewer status
 ```
 
-5. 使用源码目录更新时，优先用 `update` 子命令（默认主分支 `F50`）：
+5. 使用源码目录更新时，优先用 `update` 子命令（默认更新分支 `dev`）：
 
 ```sh
 # git 仓库会 fetch + 快进合并；不是仓库或拉取失败时自动下载压缩包
 ./install.sh update
 
-# 指定分支
-./install.sh update --branch dev
+# 指定其他分支
+./install.sh update --branch <分支名>
 ```
 
 不使用 `update` 时也可以手动更新，但要确认更新的是设备实际部署的版本：
