@@ -8,6 +8,7 @@
 #   安装过程只使用包内 runtime/，不调用 git、apk、opkg 或任何在线下载。
 #
 # 需要 Linux aarch64 主机和 apk-tools（Alpine 3.23+）：
+#   apk add curl ca-certificates blkid e2fsprogs e2fsprogs-extra flock losetup xz openssl
 #   sudo ./openwrt/build-offline.sh
 # 构建阶段会下载固定版本的便携 CPython 和 Noto Sans SC 字体；可用
 # TSF_OFFLINE_CACHE 指定缓存目录，避免重复下载。
@@ -80,7 +81,7 @@ fetch "$PBS_URL" "$PBS_SHA" "$cache/$PBS_NAME"
 fetch "$FONT_URL" "$FONT_SHA" "$cache/$FONT_NAME"
 
 for tool in flock losetup blkid mke2fs tune2fs; do
-    command -v "$tool" >/dev/null 2>&1 || die "缺少构建依赖: $tool（Alpine: apk add flock losetup blkid e2fsprogs）"
+    command -v "$tool" >/dev/null 2>&1 || die "缺少构建依赖: $tool（Alpine: apk add flock losetup blkid e2fsprogs e2fsprogs-extra）"
 done
 [ -x /bin/busybox ] || die "缺少 /bin/busybox"
 [ -f /etc/ssl/certs/ca-certificates.crt ] || die "缺少 ca-certificates"
