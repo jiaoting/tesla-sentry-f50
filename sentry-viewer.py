@@ -643,7 +643,7 @@ SOCK_TIMEOUT = 30               # 单连接读写超时秒数, 防慢连接长�
 # 国内直连 raw.githubusercontent 与部分 jsDelivr 节点会被 RST 或 TLS 干扰;
 # 下面的顺序是 2026-12-05 在 F50 实机逐源测速后整理的, 失效镜像已剔除。
 # 全部并发竞速, 任一可用即可; 顺序用于同时成功时选优先级更高的源。
-APP_VERSION = "2026.12.06.005"
+APP_VERSION = "2026.12.06.006"
 VIEWER_BUILD = APP_VERSION
 OTA_REPOS = ["jiaoting/tesla-sentry-f50"]   # 仅保留作者仓库, 分支仍可选择
 OTA_DEFAULT_REPO = OTA_REPOS[0]
@@ -3561,7 +3561,7 @@ function codecRender(s){CODEC_STATE=s||{};const box=document.getElementById("cod
  const sel=document.getElementById("codec-codec");if(sel&&s)sel.value=s.codec||"h264";
  const eh=document.getElementById("codec-codec-hint");if(eh&&s){eh.textContent=s.codec==="h265"?(s.effective_codec==="h265"?"当前环境实际输出 H.265（软编，仅建议性能最强档使用）。":"已请求 H.265，但当前环境将回退 H.264："+(s.fallback||"硬件与 libx265 不可用")):"H.264 由 libx264 软编，兼容性和温度表现最稳。";}
  const e1=document.getElementById("codec-state-effective");if(e1&&s)e1.textContent=(s.effective_codec||"h264").toUpperCase()+" · "+(s.effective_power||"balanced");
- const e2=document.getElementById("codec-state-hw");if(e2&&s)e2.textContent=s.hardware?(s.hardware.available?"可用":(s.hardware.detected?"检测到节点 · 本版未启用":"不可用")):"—";
+ const e2=document.getElementById("codec-state-hw");if(e2&&s){const hw=s.hardware||{};e2.textContent=s.hardware?(hw.available?((s.effective_power||"")==="sw"?"可用 · 当前纯软解档位":"可用"):(hw.detected?"检测到节点 · 未就绪":"不可用")):"—";}
  const e3=document.getElementById("codec-state-cache");if(e3&&s)e3.textContent=(s.preview_ram?"内存盘 ":"磁盘 ")+(s.preview_cache||"")+"（预算 "+(s.preview_budget_mb||0)+" MB）";
  const e4=document.getElementById("codec-state-reason");if(e4&&s)e4.textContent=[(s.hardware&&s.hardware.reason)||"",s.fallback||""].filter(Boolean).join(" ");}
 async function codecLoad(){const msg=document.getElementById("codec-msg");try{const j=await (await fetch("/api/settings/codec",{cache:"no-store"})).json();codecRender(j);if(msg)msg.textContent="";}catch(e){if(msg)msg.textContent="读取失败："+e.message;}try{driversLoad(false);}catch(e){}}

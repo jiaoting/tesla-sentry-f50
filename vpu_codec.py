@@ -48,6 +48,9 @@ def runtime_dir():
 def loader_path():
     return _first_path([
         os.environ.get("TSF_VPU_LOADER"),
+        # 安装包把 scripts/ 下的脚本平铺到 APP_DIR；源码运行时才在 scripts/。
+        os.path.join(APP_DIR, "vpu-load.sh"),
+        os.path.join(HERE, "vpu-load.sh"),
         os.path.join(APP_DIR, "scripts/vpu-load.sh"),
         os.path.join(HERE, "scripts/vpu-load.sh"),
     ])
@@ -116,7 +119,7 @@ def _load(reason):
             _LOAD_TRY["v"] = "未找到 vpu-runtime 目录"
             return _LOAD_TRY["v"]
         if not loader:
-            _LOAD_TRY["v"] = "未找到 scripts/vpu-load.sh"
+            _LOAD_TRY["v"] = "未找到 vpu-load.sh（已查找安装目录 %s 和 scripts/）" % APP_DIR
             return _LOAD_TRY["v"]
         env = os.environ.copy()
         env.update({
