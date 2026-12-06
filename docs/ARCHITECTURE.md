@@ -51,13 +51,13 @@ F50 不是通用服务器：它只有约 1.4 GB 内存、无主动散热，既�
 | `scripts/tesla-sync.sh` | 只负责 Boombox/锁车音写入，不再复制视频 |
 | `scripts/usb-selfheal.sh` | 主机弹出 U 盘后检查空 LUN 并重新导出 |
 | `scripts/tsf-maintenance.sh` | cron 维护入口；仅在存储和网页服务就绪时运行 USB 自愈或音频任务 |
-| `openwrt/init.d/` | `tsf-mount`、`tesla-viewer`、`tesla-live`、`tesla-gadget` 的开机与 procd 管理 |
+| `openwrt/init.d/` | `tesla-mount`、`tesla-viewer`、`tesla-live`、`tesla-gadget` 的开机与 procd 管理 |
 
 主程序内还包含 HTML/CSS/JavaScript 以及 `storage_allocation`、`storage_resize` 的压缩内嵌副本。正常启动优先使用同目录 `.py` 文件；旧设备只升级主程序而缺少模块时，才使用内嵌副本，避免 OTA 后直接无法启动。
 
 ## 3. 启动与服务关系
 
-`tsf-mount` 是开机协调入口，基本顺序为：
+`tesla-mount` 是开机协调入口，基本顺序为：
 
 1. 解析 `/etc/tesla-sentry.conf`，读取数据卡 UUID、设备路径和挂载点。
 2. 立即尝试启动 `tesla-viewer`，不让存储故障阻塞唯一的管理入口。

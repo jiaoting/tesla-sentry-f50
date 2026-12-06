@@ -182,7 +182,7 @@ python3 scripts/install.py --help
 - 登录凭据：`/opt/tesla-sentry/auth.conf`
 - 网页服务：`/etc/init.d/tesla-viewer`
 - 同步服务：`/etc/init.d/tesla-live`
-- 开机存储与应用协调：`/etc/init.d/tsf-mount`
+- 开机存储与应用协调：`/etc/init.d/tesla-mount`
 
 ### 4. 安装参数总表
 
@@ -229,7 +229,7 @@ git pull
 sudo ./install.sh install
 
 # 服务状态与启停
-/etc/init.d/tsf-mount status
+/etc/init.d/tesla-mount status
 /etc/init.d/tesla-viewer status
 /etc/init.d/tesla-viewer restart
 /etc/init.d/tesla-live status

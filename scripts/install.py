@@ -27,7 +27,9 @@ except ImportError:  # 源码包不完整时不让安装器直接导入失败
 
 APP = '/opt/tesla-sentry'
 CONF = '/etc/tesla-sentry.conf'
-SERVICES = ('tsf-mount', 'tesla-gadget', 'tesla-live', 'tesla-viewer')
+SERVICES = ('tesla-mount', 'tesla-gadget', 'tesla-live', 'tesla-viewer')
+# 旧版服务名: 升级时必须停用、清理 rc.d 链接与 init 文件, 避免两套服务并存
+LEGACY_SERVICES = ('tsf-mount', 'tesla_mount_sdcard')
 SCRIPTS = ('mkexfat.py', 'tesla-gadget.sh', 'tesla-usb-start.sh', 'tesla-img.sh', 'tesla-sync.sh',
            'usb-selfheal.sh', 'tsf-storage.sh', 'tsf-maintenance.sh', 'vpu-load.sh')
 MARKER = 'installation.json'
@@ -649,7 +651,7 @@ class Installer:
             'TSF_DRIVE_MAX_GB': '驾驶记录容量上限 G, 0=不限',
             'TSF_ARCHIVE_TOTAL_GB': '归档区总容量上限 G, 0=不限',
             'TSF_DISK_GUARD_INTERVAL': '磁盘空间检查间隔秒数',
-            'TSF_FREE_MIN_MB': '存储卡空闲低于此值暂停同步 (MiB)',
+            'TSF_FREE_MIN_MB': '外置TF卡空闲低于此值暂停同步 (MiB)',
             'TSF_FREE_TARGET_MB': '空间不足时清理到的目标空闲 (MiB)',
             'TSF_LIVE_INTERVAL': '在线只读同步轮询秒数',
             'TSF_SYNC_FAIL_RETRY_SEC': '同步失败后的初始重试秒数',
@@ -662,6 +664,29 @@ class Installer:
             comment = comments.get(key)
             groups.append(('# ' + comment + '\n' if comment else '') + '%s=%s\n' % (key, value))
         return '\n'.join(groups)
+
+    def cleanup_legacy_services(self):
+        """升级时停用并清理旧服务名, 避免旧 tsf-mount / tesla_mount_sdcard 与新服务并存。"""
+        rc_dir = self.path('/etc/rc.d')
+        for name in LEGACY_SERVICES:
+            script = self.path('/etc/init.d/' + name)
+            if script.exists():
+                for action in ('stop', 'disable'):
+                    try:
+                        run([str(script), action], timeout=30)
+                    except Exception:
+                        pass
+            if rc_dir.is_dir():
+                for entry in os.listdir(rc_dir):
+                    if entry[0] in 'SK' and entry.endswith(name):
+                        try:
+                            self.path('/etc/rc.d/' + entry).unlink()
+                        except OSError:
+                            pass
+            try:
+                script.unlink()
+            except OSError:
+                pass
 
     def cron_text(self, original):
         start, end = '# BEGIN F50 DEVICE SOURCE', '# END F50 DEVICE SOURCE'
@@ -1349,9 +1374,10 @@ class Installer:
                 print('旧配置已备份 -> %s  (回滚: cp %s %s)' % (backup, backup, target))
                 old_conf_text = target.read_text(encoding='utf-8')
             write(target, self.configuration(old_conf_text=old_conf_text), created=created)
-            # tsf-mount 负责挂卡并拉起各服务; tesla-viewer 另加 S99 自启链接,
-            # 即使 tsf-mount 因配置/卡异常提前退出, 网页也能起来
-            for name, service in (('S08tsf-mount', 'tsf-mount'), ('K99tsf-mount', 'tsf-mount'),
+            self.cleanup_legacy_services()
+            # tesla-mount 负责挂卡并拉起各服务; tesla-viewer 另加 S99 自启链接,
+            # 即使 tesla-mount 因配置/卡异常提前退出, 网页也能起来
+            for name, service in (('S08tesla-mount', 'tesla-mount'), ('K99tesla-mount', 'tesla-mount'),
                                   ('S99tesla-viewer', 'tesla-viewer'),
                                   ('K10tesla-viewer', 'tesla-viewer')):
                 link = self.path('/etc/rc.d/' + name)
@@ -1391,7 +1417,7 @@ class Installer:
             print('数据盘尚未挂载，安装器没有自动挂载；请先挂载 %s（开机服务或网页「外置卡管理」），'
                   '再打开网页完成首次设置。' % self.args.data_mount)
         print('请打开 http://<F50-IP>:%s → 设置 → 存储分配，按向导设置并创建车机 U 盘。' % self.args.port)
-        print('启动命令：/etc/init.d/tsf-mount start；网页端口：%s' % self.args.port)
+        print('启动命令：/etc/init.d/tesla-mount start；网页端口：%s' % self.args.port)
         return True
 
     @staticmethod
@@ -1572,10 +1598,11 @@ class Installer:
             for dest, src in self.payload().items():
                 if dest.startswith('/etc/init.d/'):
                     self._replace_file(self.path(dest), src.read_text(encoding='utf-8'), 0o755)
-            for name in ('S08tsf-mount', 'K99tsf-mount'):
+            self.cleanup_legacy_services()
+            for name in ('S08tesla-mount', 'K99tesla-mount'):
                 target = self.path('/etc/rc.d/' + name)
                 if not os.path.lexists(target):
-                    target.symlink_to('../init.d/tsf-mount')
+                    target.symlink_to('../init.d/tesla-mount')
             for name in ('S99tesla-viewer', 'K10tesla-viewer'):
                 target = self.path('/etc/rc.d/' + name)
                 if not os.path.lexists(target):
@@ -1676,9 +1703,9 @@ class Installer:
 
     def start(self):
         # Installation remains intact if startup fails; no blind reinstall or USB rollback.
-        # 数据卡未就绪时 tsf-mount / tesla-live 会按设计返回非 0, 不能当成安装失败;
+        # 数据卡未就绪时 tesla-mount / tesla-live 会按设计返回非 0, 不能当成安装失败;
         # 真正的判断标准是网页能否访问, 旧实现因此把「没插卡的全新安装」误报成启动失败。
-        for command in (['/etc/init.d/tsf-mount', 'start'],
+        for command in (['/etc/init.d/tesla-mount', 'start'],
                         ['/etc/init.d/tesla-viewer', 'start']):
             try:
                 run(command, timeout=120)
@@ -1705,7 +1732,7 @@ class Installer:
             time.sleep(1)
         # 网页没起来时直接附上最近的启动日志, 不用再让用户 SSH 翻 logread
         try:
-            tail = run(['sh', '-c', "logread | grep -Ei 'tesla-viewer|tsf-mount|sentry' | tail -n 20 || true"],
+            tail = run(['sh', '-c', "logread | grep -Ei 'tesla-viewer|tesla-mount|tsf-mount|sentry' | tail -n 20 || true"],
                        timeout=30)
         except InstallError:
             tail = ''

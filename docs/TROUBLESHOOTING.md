@@ -19,7 +19,7 @@ df -h /mnt/tfcard /opt
 df -i /mnt/tfcard
 
 # 三个主要服务及gadget服务
-/etc/init.d/tsf-mount status
+/etc/init.d/tesla-mount status
 /etc/init.d/tesla-viewer status
 /etc/init.d/tesla-live status
 /etc/init.d/tesla-gadget status
@@ -158,7 +158,7 @@ cat /etc/tesla-sentry.conf
 cat /proc/mounts
 df -h /mnt/tfcard
 logread
-/etc/init.d/tsf-mount status
+/etc/init.d/tesla-mount status
 ```
 
 确认 `TSF_CARD_UUID`、`TSF_CARD_DEVICE`、`TSF_CARD_MNT` 与实际数据卡一致。默认不带 `--init-card` 的安装不会主动格式化或挂载未准备的数据卡；可优先通过网页「外置卡管理」处理。

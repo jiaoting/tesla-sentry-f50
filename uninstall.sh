@@ -31,8 +31,8 @@ case "$TSF_VIDEO_ROOT" in */tesla-sentry) TSF_VIDEO_ROOT=${TSF_VIDEO_ROOT%/tesla
 : "${TSF_CACHE:=$TSF_DIR/cache}"
 
 echo "==> 停止 F50 OpenWrt procd 服务"
-# 含旧版 sentry-viewer 兼容名
-for svc in tesla-gadget tesla-viewer tesla-live sentry-viewer; do
+# 含旧版 sentry-viewer / tsf-mount / 自动挂载脚本兼容名
+for svc in tesla-gadget tesla-viewer tesla-live tesla-mount tsf-mount tesla_mount_sdcard sentry-viewer; do
     if [ -x "/etc/init.d/$svc" ]; then
         "/etc/init.d/$svc" stop 2>/dev/null || true
         "/etc/init.d/$svc" disable 2>/dev/null || true
@@ -47,7 +47,10 @@ fi
 [ -n "$TSF_MNT" ] && umount "$TSF_MNT" 2>/dev/null || true
 
 echo "==> 清理开机自启与定时任务"
-rm -f /etc/init.d/tesla-gadget /etc/init.d/tesla-viewer /etc/init.d/tesla-live /etc/init.d/sentry-viewer
+rm -f /etc/init.d/tesla-gadget /etc/init.d/tesla-viewer /etc/init.d/tesla-live \
+      /etc/init.d/tesla-mount /etc/init.d/tsf-mount \
+      /etc/init.d/tesla_mount_sdcard /etc/init.d/sentry-viewer
+rm -f /etc/rc.d/*tesla-mount /etc/rc.d/*tsf-mount /etc/rc.d/*tesla_mount_sdcard
 for f in /etc/crontabs/root /etc/crontab; do
     [ -f "$f" ] && sed -i '/tesla-sync.sh/d;/usb-selfheal.sh/d' "$f" 2>/dev/null || true
 done

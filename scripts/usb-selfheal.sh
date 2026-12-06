@@ -46,7 +46,7 @@ exec 9>"$LOCK" 2>/dev/null || exit 0
 flock -n 9 || exit 0
 
 remount_card_if_needed() {
-    # 外置 TF 卡比开机流程晚就绪时（tsf-mount 60 秒超时进入无卡待机），
+    # 外置 TF 卡比开机流程晚就绪时（tesla-mount 60 秒超时进入无卡待机），
     # 这里定时识别同一 UUID 的 ext4 数据卡并补挂，再拉起 tesla-live。
     [ "${TSF_STORAGE_MODE:-card}" = "internal" ] && return 0
     [ -n "${TSF_CARD_UUID:-}" ] && [ -n "${TSF_CARD_MNT:-}" ] || return 0
