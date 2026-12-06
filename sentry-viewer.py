@@ -643,7 +643,7 @@ SOCK_TIMEOUT = 30               # 单连接读写超时秒数, 防慢连接长�
 # 国内直连 raw.githubusercontent 与部分 jsDelivr 节点会被 RST 或 TLS 干扰;
 # 下面的顺序是 2026-12-05 在 F50 实机逐源测速后整理的, 失效镜像已剔除。
 # 全部并发竞速, 任一可用即可; 顺序用于同时成功时选优先级更高的源。
-APP_VERSION = "2026.12.06.004"
+APP_VERSION = "2026.12.06.005"
 VIEWER_BUILD = APP_VERSION
 OTA_REPOS = ["jiaoting/tesla-sentry-f50"]   # 仅保留作者仓库, 分支仍可选择
 OTA_DEFAULT_REPO = OTA_REPOS[0]
@@ -822,6 +822,11 @@ def _is_http_error(text):
     return (text or "").startswith("HTTP ") or "文件/清单不存在" in (text or "")
 
 
+# 下载源并发上限: 同时 9-10 路 TLS 握手会把 4G/代理链路挤爆, 造成「全源同时失败」,
+# 改为最多 4 路分批, 空出的车道立刻领下一个源, 不降低源覆盖率。
+_OTA_RACE_LANES = 4
+
+
 def _race_get(path, timeout, limit, validate=None, collect=False, grace=1.0, track=None):
     """并发竞速所有下载源, 单个源被墙/超时不影响其它源。
     collect=False: 谁先返回【通过校验】的数据就用谁, 返回 (data, base)。
@@ -855,9 +860,23 @@ def _race_get(path, timeout, limit, validate=None, collect=False, grace=1.0, tra
                 done[0] += 1
 
     order = _src_order()
-    for base in order:
-        threading.Thread(target=worker, args=(base,), daemon=True).start()
-    deadline = time.time() + timeout + 1.5
+    queue = list(order)
+    qlock = threading.Lock()
+
+    def lane():
+        while True:
+            with qlock:
+                if not queue:
+                    return
+                base = queue.pop(0)
+            worker(base)
+
+    lanes = max(1, min(_OTA_RACE_LANES, len(order)))
+    for _ in range(lanes if order else 0):
+        threading.Thread(target=lane, daemon=True).start()
+    # 分批后最坏耗时约为「批数 × timeout」, 截止时间按批数放宽; 任一源成功后仍按 grace 提前收工。
+    rounds = max(1, (len(order) + lanes - 1) // lanes)
+    deadline = time.time() + rounds * (timeout + 0.5) + 1.5
     while time.time() < deadline:
         with lock:
             n_ok, n_done, t0 = len(got), done[0], first_ok[0]
@@ -1076,6 +1095,16 @@ def ota_latest(force=False):
                         validate=ok, collect=True, grace=1.5)
     except RuntimeError as ex:
         res, err = [], str(ex)
+    # 全源失败先别下结论: 设备走 4G/代理时 TLS 失败常是几秒的瞬时窗口,
+    # 等一会儿整体重试一轮 (缩短超时, 避免页面干等), 仍失败才报离线提示。
+    if not res and not fresh:
+        time.sleep(1.5)
+        try:
+            res = _race_get("/version.json?ts=%d" % int(time.time()), timeout=6, limit=256 << 10,
+                            validate=ok, collect=True, grace=1.0)
+            err = ""
+        except RuntimeError as ex:
+            err = str(ex)
     parsed = []
     for b, r in res:
         try:
@@ -2109,7 +2138,13 @@ def ota_rollback():
 # 有就等"没人在看视频/没有导出任务"的窗口自动升级 (升级只重启本服务, 约 5 秒)
 SETTINGS_FILE = os.environ.get("TSF_SETTINGS", "/opt/tesla-sentry/settings.json")
 GEOCODE_CACHE_FILE = os.environ.get("TSF_GEOCODE_CACHE", os.path.join(os.path.dirname(SETTINGS_FILE) or ".", "geocode-cache.json"))
-AUTO_UPD = {"last_check": 0, "last_result": "", "last_apply": 0, "next_try": 0}
+AUTO_UPD = {"last_check": 0, "last_result": "", "last_apply": 0, "next_try": 0, "fails": 0}
+# 自动检查失败后的重试间隔: 5 分钟起步, 连续失败逐次翻倍, 最长 30 分钟
+_AUTO_RETRY_STEPS = (300, 600, 1200, 1800)
+
+
+def _auto_retry_delay():
+    return _AUTO_RETRY_STEPS[min(max(int(AUTO_UPD.get("fails", 0)), 0), len(_AUTO_RETRY_STEPS) - 1)]
 
 # ---- 标题栏标识 (logo + 名称): 默认内置这张图, 设置里可换成自己的 ----
 BRAND_DIR = os.path.join(os.path.dirname(SETTINGS_FILE) or "/opt/tesla-sentry", "brand")
@@ -2445,10 +2480,13 @@ def auto_update_loop():
             j = ota_check(False)
             AUTO_UPD["last_check"] = int(time.time())
             if j.get("error"):
-                AUTO_UPD["last_result"] = "检查失败: " + j["error"]
-                AUTO_UPD["next_try"] = time.time() + 1800
+                AUTO_UPD["fails"] = int(AUTO_UPD.get("fails", 0)) + 1
+                delay = _auto_retry_delay()
+                AUTO_UPD["last_result"] = "检查失败 (%d 分钟后重试): %s" % (delay // 60, j["error"])
+                AUTO_UPD["next_try"] = time.time() + delay
                 time.sleep(60)
                 continue
+            AUTO_UPD["fails"] = 0      # 检查成功, 退避计数归零
             if not j.get("has_update"):
                 AUTO_UPD["last_result"] = "已是最新 (%s)" % APP_VERSION
                 AUTO_UPD["next_try"] = time.time() + 1800
@@ -2477,8 +2515,9 @@ def auto_update_loop():
             AUTO_UPD["next_try"] = time.time() + 1800
             time.sleep(60)
         except Exception as ex:
+            AUTO_UPD["fails"] = int(AUTO_UPD.get("fails", 0)) + 1
             AUTO_UPD["last_result"] = "自动更新异常: %s" % ex
-            AUTO_UPD["next_try"] = time.time() + 1800
+            AUTO_UPD["next_try"] = time.time() + _auto_retry_delay()
             time.sleep(120)
 
 
