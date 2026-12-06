@@ -19,8 +19,13 @@ if [ -z "$TSF_VIDEO_ROOT" ]; then
         TSF_VIDEO_ROOT=$(dirname "$(dirname "$TSF_IMG")")
     fi
 fi
-: "${TSF_VIDEO_ROOT:=/mnt/sdcard/tesla-sentry}"
-: "${TSF_IMG:=$TSF_VIDEO_ROOT/img/teslacam.img}"
+: "${TSF_VIDEO_ROOT:=/mnt/tfcard}"
+case "$TSF_VIDEO_ROOT" in
+    /mnt/sdcard) TSF_VIDEO_ROOT=/mnt/tfcard ;;
+    /mnt/sdcard/*) TSF_VIDEO_ROOT=/mnt/tfcard${TSF_VIDEO_ROOT#/mnt/sdcard} ;;
+esac
+case "$TSF_VIDEO_ROOT" in */tesla-sentry) TSF_VIDEO_ROOT=${TSF_VIDEO_ROOT%/tesla-sentry} ;; esac
+: "${TSF_IMG:=$TSF_VIDEO_ROOT/teslacam.img}"
 : "${TSF_ARCHIVE:=$TSF_VIDEO_ROOT/archive}"
 : "${TSF_MNT:=/tmp/teslamnt}"
 : "${TSF_CACHE:=$TSF_DIR/cache}"

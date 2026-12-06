@@ -63,8 +63,8 @@ SYNC_PAUSE_FLAG = os.environ.get("TSF_SYNC_PAUSE") or os.path.join(
 def sync_write_paused():
     return os.path.exists(SYNC_PAUSE_FLAG)
 
-VIDEO_ROOT = os.environ.get("TSF_VIDEO_ROOT", "/mnt/sdcard/tesla-sentry")
-IMG = os.environ.get("TSF_IMG", VIDEO_ROOT + "/img/teslacam.img")
+VIDEO_ROOT = os.environ.get("TSF_VIDEO_ROOT", "/mnt/tfcard")
+IMG = os.environ.get("TSF_IMG", VIDEO_ROOT + "/teslacam.img")
 ARCHIVE = os.environ.get("TSF_ARCHIVE", VIDEO_ROOT + "/archive")
 # 双存储分工时归档可能在机身存储: 日志/状态默认跟随归档所在数据根，而不是固定外置卡
 DATA_HOME = os.path.dirname(os.path.abspath(ARCHIVE.rstrip("/"))) or VIDEO_ROOT
@@ -96,23 +96,31 @@ def refresh_storage_settings():
         FREE_MIN_MB = int(storage_allocation.load()['free_min_gib'] * 1024)
     except (OSError, ValueError, TypeError):
         pass
-    # 网页里设置的「实时滚动记录」窗口优先于静态 conf, 与 sentry-viewer.py 保持一致
+    # 网页里设置的「实时滚动记录」窗口与分类同步开关优先于静态 conf
     try:
         with open(SETTINGS_FILE, encoding="utf-8") as stream:
             saved = json.load(stream)
         value = int(saved.get("recent_roll_min"))
         if 0 <= value <= 1440:
             ROLL_MIN = value
+        for cat in SYNC_ENABLED:
+            key = SYNC_SETTING_KEY.get(cat)
+            if key in saved:
+                SYNC_ENABLED[cat] = bool(int(saved.get(key) or 0))
     except (OSError, ValueError, TypeError):
         pass
 
 
-refresh_storage_settings()
 FREE_LOG_INTERVAL = int(os.environ.get("TSF_SYNC_FREE_LOG_INTERVAL", "300"))
 FAIL_RETRY_BASE = int(os.environ.get("TSF_SYNC_FAIL_RETRY_SEC", "300"))
 FAIL_RETRY_MAX = int(os.environ.get("TSF_SYNC_FAIL_RETRY_MAX_SEC", "1800"))
 CATS = ("SentryClips", "SavedClips", "RecentClips")
+SYNC_SETTING_KEY = {"RecentClips": "sync_recent", "SentryClips": "sync_sentry",
+                    "SavedClips": "sync_saved", "DriveClips": "sync_drive"}
+SYNC_ENABLED = dict.fromkeys(CATS, True)
 TS_RE = re.compile(r"^(\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2})-")
+
+refresh_storage_settings()
 
 
 def log(msg):
@@ -922,6 +930,8 @@ def do_sync(exfat, state, quiet=False, cats=CATS, recent=None):
     copied = 0
     bytes_ = 0
     for (cat, ev, name), e in cur.items():
+        if not SYNC_ENABLED.get(cat, True):
+            continue            # 归档设置中已关闭该分类同步
         if sync_write_paused():
             # 外置卡测速等场景要求暂停所有同步写入; 本轮剩下的片段下一轮再补
             break

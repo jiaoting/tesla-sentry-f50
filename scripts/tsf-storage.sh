@@ -5,9 +5,11 @@
 # 变了但配置来不及更新, 开机就会判定数据卡未就绪, 卡不挂载、同步不启动,
 # 表现为「重启后录像全消失」。
 tsf_internal_ready() {
-    tsf_internal=${TSF_INTERNAL_DATA:-/opt/tesla-sentry/data}
-    mkdir -p "$tsf_internal" 2>/dev/null || return 1
-    [ -d "$tsf_internal" ] && [ -w "$tsf_internal" ]
+    # 内置卡固定 /mnt/mmc; 必须是已挂载且可写, 未挂载时不要往 rootfs 目录写
+    tsf_internal=${TSF_INTERNAL_DATA:-/mnt/mmc}
+    [ -d "$tsf_internal" ] || return 1
+    tsf_source=$(awk -v m="$tsf_internal" '$2 == m && $4 ~ /(^|,)rw(,|$)/ {print $1}' /proc/mounts)
+    [ -n "$tsf_source" ]
 }
 
 # 双存储分工时判断是否还有角色落在外置卡上
@@ -36,8 +38,11 @@ tsf_storage_ready() {
 }
 
 tsf_card_ready() {
-    [ -n "${TSF_CARD_MNT:-}" ] || return 1
-    tsf_source=$(awk -v m="$TSF_CARD_MNT" '$2 == m && $3 == "ext4" && $4 ~ /(^|,)rw(,|$)/ {print $1}' /proc/mounts)
+    # 旧配置 /mnt/sdcard -> /mnt/tfcard; 未配置时默认 /mnt/tfcard
+    tsf_mnt=${TSF_CARD_MNT:-/mnt/tfcard}
+    case "$tsf_mnt" in /mnt/sdcard|/mnt/sdcard/*) tsf_mnt=/mnt/tfcard ;; esac
+    [ -n "$tsf_mnt" ] || return 1
+    tsf_source=$(awk -v m="$tsf_mnt" '$2 == m && $3 == "ext4" && $4 ~ /(^|,)rw(,|$)/ {print $1}' /proc/mounts)
     [ -n "$tsf_source" ]
 }
 

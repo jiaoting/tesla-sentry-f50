@@ -61,7 +61,7 @@ F50 不是通用服务器：它只有约 1.4 GB 内存、无主动散热，既�
 
 1. 解析 `/etc/tesla-sentry.conf`，读取数据卡 UUID、设备路径和挂载点。
 2. 立即尝试启动 `tesla-viewer`，不让存储故障阻塞唯一的管理入口。
-3. 尝试把数据卡以 ext4、`noatime` 挂载到 `/mnt/sdcard`；UUID 失效时可回退到配置的设备路径。
+3. 尝试把数据卡以 ext4、`noatime` 挂载到 `/mnt/tfcard`；UUID 失效时可回退到配置的设备路径。
 4. 数据卡就绪后启动 USB 导出和 `tesla-live`；未就绪时记录错误，网页仍可工作。
 5. 存储就绪只认「目标挂载点为可读写 ext4」，不会把恰好挂到该位置的其他文件系统当成本项目数据卡。
 
@@ -71,12 +71,11 @@ F50 不是通用服务器：它只有约 1.4 GB 内存、无主动散热，既�
 
 ## 4. 数据模型与目录
 
-默认数据根目录为 `/mnt/sdcard/tesla-sentry`，可用 `TSF_VIDEO_ROOT` 修改：
+存储位置在网页「空间管理」选择：TF 卡为 `/mnt/tfcard`，内置卡为 `/mnt/mmc`。镜像直接放在盘根，归档与转码缓存也在盘根下：
 
 ```text
 <TSF_VIDEO_ROOT>/
-├── img/
-│   └── teslacam.img              # 车机看到的虚拟 U 盘，exFAT 稀疏文件
+├── teslacam.img                  # 车机看到的虚拟 U 盘，exFAT 稀疏文件
 ├── archive/                      # Linux 侧长期归档
 │   ├── SentryClips/
 │   ├── SavedClips/
@@ -84,18 +83,20 @@ F50 不是通用服务器：它只有约 1.4 GB 内存、无主动散热，既�
 │   ├── DriveClips/
 │   ├── boombox-queue/            # 待写入车机的音频
 │   ├── boombox-done/             # 已成功写入的音频
-│   ├── .pruned                   # 删除墓碑，阻止旧事件重新同步
-│   └── transcode_cache/          # 点播/预转码缓存
-│       └── app/
-│           ├── thumbs/           # 列表与推送共用缩略图
-│           ├── tel-cache/        # SEI 遥测解析缓存
-│           └── stitch-tmp/       # 合成与导出临时文件
+│   └── .pruned                   # 删除墓碑，阻止旧事件重新同步
+├── transcode_cache/              # 点播/预转码缓存（可能与归档不同盘）
+│   └── app/
+│       ├── thumbs/               # 列表与推送共用缩略图
+│       ├── tel-cache/            # SEI 遥测解析缓存
+│       └── stitch-tmp/           # 合成与导出临时文件
 ├── logs/
 │   ├── tesla-live.log            # 在线同步日志
 │   ├── tesla-gadget.log          # USB导出与自愈日志
 │   └── tesla-sync.log            # Boombox音频写入日志
 └── live-state.json               # 扫描状态和待确认文件
 ```
+
+TF 卡未挂载时不会向 `/mnt/tfcard` 写入；旧版 `/mnt/sdcard` 与 `<盘>/tesla-sentry` 布局会在启动时自动迁移到上述结构。
 
 程序目录默认为 `/opt/tesla-sentry`，保存主程序、脚本、`auth.conf`、`settings.json`、`storage.json`、OTA 状态与备份。`TSF_CACHE` 已废弃；缩略图等缓存当前归入 `transcode_cache/app/`。
 

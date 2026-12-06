@@ -77,7 +77,7 @@
 | Python | 3.11+；也可使用仓库为 aarch64 F50 准备的离线 runtime |
 | 权限与服务 | root、procd、cron |
 | FFmpeg | `ffmpeg` / `ffprobe` 用于缩略图、转码、合成和水印；安装器可补齐并校验 |
-| 数据盘 | 建议 TF 卡，默认挂载 `/mnt/sdcard`，数据根目录 `/mnt/sdcard/tesla-sentry` |
+| 数据盘 | 建议 TF 卡，默认挂载 `/mnt/tfcard`；也可在「空间管理」选择内置卡 `/mnt/mmc`，免插卡 |
 
 不支持把 Windows、macOS、x86 NAS、普通手机或其他随身 WiFi 作为服务端。它们可以作为浏览器客户端。
 
@@ -142,16 +142,16 @@ sudo sh tesla-sentry-f50-offline-<version>.run
 sudo ./install.sh
 
 # 显式指定端口和数据盘挂载点
-sudo ./install.sh install --port 8080 --data-mount /mnt/sdcard
+sudo ./install.sh install --port 8080 --data-mount /mnt/tfcard
 
 # 只安装，不启动
-sudo ./install.sh apply --port 8080 --data-mount /mnt/sdcard
+sudo ./install.sh apply --port 8080 --data-mount /mnt/tfcard
 
 # apply 安装完成后立即启动
 sudo ./install.sh apply --start
 
 # 明确允许初始化未准备的数据卡；格式化会清空该卡
-sudo ./install.sh install --init-card --data-mount /mnt/sdcard
+sudo ./install.sh install --init-card --data-mount /mnt/tfcard
 
 # 安装或修复 FFmpeg，并写回配置
 sudo ./install.sh install --install-deps
@@ -196,7 +196,7 @@ python3 scripts/install.py --help
 | `rollback` / `--rollback` | 回滚程序与配置备份 |
 | `--start` | 与 `apply` 搭配，安装后启动 |
 | `--init-card` | 显式允许格式化并挂载未初始化的数据卡 |
-| `--data-mount PATH` | 数据卡挂载点，默认 `/mnt/sdcard` |
+| `--data-mount PATH` | 数据卡挂载点，默认 `/mnt/tfcard` |
 | `--port N` | 网页端口，默认 `8080` |
 | `--install-deps` | 安装/修复 FFmpeg 依赖并写回配置 |
 | `--ffmpeg PATH` | 指定 ffmpeg，可单独使用或配合 `--install-deps` |
@@ -333,14 +333,14 @@ sudo ./uninstall.sh --purge
 | 配置项 | 默认值 / 说明 |
 |---|---|
 | `TSF_DIR` | 程序目录，默认 `/opt/tesla-sentry` |
-| `TSF_VIDEO_ROOT` | 数据根目录，默认 `/mnt/sdcard/tesla-sentry` |
-| `TSF_IMG` | 默认 `$TSF_VIDEO_ROOT/img/teslacam.img` |
+| `TSF_VIDEO_ROOT` | 数据根目录，TF 卡默认 `/mnt/tfcard`，内置卡为 `/mnt/mmc` |
+| `TSF_IMG` | 默认 `$TSF_VIDEO_ROOT/teslacam.img` |
 | `TSF_ARCHIVE` | 默认 `$TSF_VIDEO_ROOT/archive` |
-| `TSF_TRANSCODE_DIR` | 默认 `$TSF_ARCHIVE/transcode_cache` |
+| `TSF_TRANSCODE_DIR` | 默认 `$TSF_VIDEO_ROOT/transcode_cache` |
 | `TSF_LOG_DIR` / `TSF_LIVE_LOG` | 安装器默认写入 `$TSF_VIDEO_ROOT/logs/` 下的 USB/音频/在线同步日志 |
 | `TSF_PORT` | 网页端口，默认 `8080` |
 | `TSF_CARD_UUID` / `TSF_CARD_DEVICE` | 数据卡 UUID / 设备路径，用于开机挂载 |
-| `TSF_CARD_MNT` | 数据卡挂载点，默认 `/mnt/sdcard` |
+| `TSF_CARD_MNT` | 数据卡挂载点，默认 `/mnt/tfcard`（旧配置 `/mnt/sdcard` 自动迁移） |
 | `TSF_LIVE_SYNC` | `0` 关闭在线同步，默认 `1` |
 | `TSF_LIVE_INTERVAL` | 哨兵/手动保存扫描间隔，默认 `15` 秒 |
 | `TSF_RECENT_ROLL_MIN` | RecentClips 滚动窗口，默认 `60` 分钟 |

@@ -1,6 +1,6 @@
 {
-  "version": "2026.12.05.019",
-  "date": "2026-12-05",
+  "version": "2026.12.06.001",
+  "date": "2026-12-06",
   "files": [
     "storage_allocation.py",
     "storage_resize.py",
@@ -19,6 +19,11 @@
     "source_url": "https://johnvansickle.com/ffmpeg/releases/ffmpeg-7.0.2-arm64-static.tar.xz"
   },
   "notes": [
+    "存储设置重构：「外置卡管理」改为「空间管理」，默认挂载点改为 /mnt/tfcard；「空间分配」移到「外置卡信息」右侧，车机 U 盘与归档区改为数字输入，并内置车机 U 盘格式化",
+    "归档区分类增加同步开关：关闭后对应分类不再同步到归档区；转码缓存可能落在内置卡，已单独列出容量设置",
+    "存储位置统一：内置卡全部使用 /mnt/mmc（镜像在根目录，归档/转码在根目录下），TF 卡全部使用 /mnt/tfcard；未挂载时不向该位置写入",
+    "取消「播放设置」，其转码诊断移入「视频编解码」；旧配置 /mnt/sdcard 与 <盘>/tesla-sentry 布局启动时自动迁移，未插卡时网页仍可用",
+    "—— 2026.12.05.019 ——",
     "在线自动升级默认分支由 F50 改为 dev：网页「设置 → 更新」默认值、OTA 检查分支、install.sh update 默认分支、分支下拉顺序和文档统一跟随 dev；仍可在网页或 --branch 手动选择 F50 等其他分支",
     "升级检查已验证可从 dev 分支读取最新 version.json，离线 .run 与在线升级两条路径都包含本次分支切换",
     "修复 5.4 内核（orphan_file/orphan_present）无法挂载 ext4 外置卡：挂载助手按内核能力自动禁用不支持的 ext4 特性并在失败时回退，避免数据卡掉盘",

@@ -12,7 +12,25 @@
 
 : "${TSF_DIR:=/opt/tesla-sentry}"
 [ -f "$TSF_DIR/tsf-storage.sh" ] && . "$TSF_DIR/tsf-storage.sh"
-: "${TSF_IMG:=$TSF_DIR/teslacam.img}"
+: "${TSF_CARD_MNT:=/mnt/tfcard}"
+case "$TSF_CARD_MNT" in /mnt/sdcard|/mnt/sdcard/*) TSF_CARD_MNT=/mnt/tfcard ;; esac
+case "${TSF_VIDEO_ROOT:-}" in
+    /mnt/sdcard) TSF_VIDEO_ROOT=/mnt/tfcard ;;
+    /mnt/sdcard/*) TSF_VIDEO_ROOT=/mnt/tfcard${TSF_VIDEO_ROOT#/mnt/sdcard} ;;
+esac
+case "${TSF_IMG:-}" in
+    /mnt/sdcard) TSF_IMG=/mnt/tfcard/teslacam.img ;;
+    /mnt/sdcard/*) TSF_IMG=/mnt/tfcard${TSF_IMG#/mnt/sdcard} ;;
+esac
+case "${TSF_IMG:-}" in
+    */tesla-sentry/img/teslacam.img) TSF_IMG="${TSF_IMG%/tesla-sentry/img/teslacam.img}/teslacam.img" ;;
+    */img/teslacam.img) TSF_IMG="${TSF_IMG%/img/teslacam.img}/teslacam.img" ;;
+esac
+if [ "${TSF_STORAGE_MODE:-card}" = "internal" ]; then
+    : "${TSF_IMG:=/mnt/mmc/teslacam.img}"
+else
+    : "${TSF_IMG:=$TSF_CARD_MNT/teslacam.img}"
+fi
 : "${TSF_MNT:=/tmp/teslamnt}"
 : "${TSF_LOG_DIR:=$TSF_DIR}"
 : "${TSF_USB_LOCK:=/tmp/tsf-usb.lock}"
@@ -32,6 +50,7 @@ remount_card_if_needed() {
     # 这里定时识别同一 UUID 的 ext4 数据卡并补挂，再拉起 tesla-live。
     [ "${TSF_STORAGE_MODE:-card}" = "internal" ] && return 0
     [ -n "${TSF_CARD_UUID:-}" ] && [ -n "${TSF_CARD_MNT:-}" ] || return 0
+    case "$TSF_CARD_MNT" in /mnt/sdcard|/mnt/sdcard/*) TSF_CARD_MNT=/mnt/tfcard ;; esac
     awk -v m="$TSF_CARD_MNT" '$2 == m {found=1} END {exit !found}' /proc/mounts && return 0
     tsf_dev=""
     if [ -b /dev/mmcblk1p1 ] && [ "$(blkid -o value -s UUID /dev/mmcblk1p1 2>/dev/null)" = "$TSF_CARD_UUID" ]; then

@@ -1,6 +1,6 @@
 # 故障排查
 
-本文按本仓库当前的 F50 部署结构编写。默认程序目录为 `/opt/tesla-sentry`，数据根目录为 `/mnt/sdcard/tesla-sentry`，网页端口为 `8080`。如果修改过 `/etc/tesla-sentry.conf`，请把命令中的路径和端口替换为实际值。
+本文按本仓库当前的 F50 部署结构编写。默认程序目录为 `/opt/tesla-sentry`，数据根目录为 `/mnt/tfcard/tesla-sentry`，网页端口为 `8080`。如果修改过 `/etc/tesla-sentry.conf`，请把命令中的路径和端口替换为实际值。
 
 除特别说明外，命令均在 **F50 的 root SSH 终端**执行；使用 `./install.sh` 时先进入仓库目录。不要边录像边反复解绑 USB、挂载镜像或格式化存储；涉及镜像写操作前先备份重要录像。架构和目录说明见[架构与实现原理](ARCHITECTURE.md)，安装和配置见 [README](../README.md)。
 
@@ -14,9 +14,9 @@ cat /etc/tesla-sentry.conf
 uname -a
 cat /proc/mounts
 losetup -a
-df -h /mnt/sdcard /opt
+df -h /mnt/tfcard /opt
 # 数据卡inode耗尽也会让仍有容量的磁盘无法写入
-df -i /mnt/sdcard
+df -i /mnt/tfcard
 
 # 三个主要服务及gadget服务
 /etc/init.d/tsf-mount status
@@ -40,9 +40,9 @@ logread
 
 # 应用日志；不存在的文件可忽略
 # 安装器默认将三类日志放在数据根目录的logs/；旧配置以TSF_LOG_DIR/TSF_LIVE_LOG为准
-tail -n 100 /mnt/sdcard/tesla-sentry/logs/tesla-live.log
-tail -n 100 /mnt/sdcard/tesla-sentry/logs/tesla-gadget.log
-tail -n 100 /mnt/sdcard/tesla-sentry/logs/tesla-sync.log
+tail -n 100 /mnt/tfcard/logs/tesla-live.log
+tail -n 100 /mnt/tfcard/logs/tesla-gadget.log
+tail -n 100 /mnt/tfcard/logs/tesla-sync.log
 ```
 
 `configured` 通常表示 USB 控制器已连接并配置；`lun.0/file` 应指向实际的 `teslacam.img`。如果文件不存在、内容为空或指向旧路径，继续看 USB 相关章节。
@@ -105,8 +105,8 @@ mv /opt/tesla-sentry/auth.conf "/opt/tesla-sentry/auth.conf.disabled.$(date +%s)
 sh /opt/tesla-sentry/tesla-gadget.sh status
 cat /sys/class/udc/*/state
 cat /sys/kernel/config/usb_gadget/*/functions/mass_storage.0/lun.0/file
-ls -l /mnt/sdcard/tesla-sentry/img/teslacam.img
-tail -n 100 /mnt/sdcard/tesla-sentry/logs/tesla-gadget.log
+ls -l /mnt/tfcard/teslacam.img
+tail -n 100 /mnt/tfcard/logs/tesla-gadget.log
 logread
 ```
 
@@ -128,7 +128,7 @@ logread
 ```sh
 cat /etc/crontabs/root
 ps w
-tail -n 100 /mnt/sdcard/tesla-sentry/logs/tesla-gadget.log
+tail -n 100 /mnt/tfcard/logs/tesla-gadget.log
 sh /opt/tesla-sentry/tsf-maintenance.sh usb
 ```
 
@@ -156,7 +156,7 @@ sh /opt/tesla-sentry/tesla-gadget.sh status
 ```sh
 cat /etc/tesla-sentry.conf
 cat /proc/mounts
-df -h /mnt/sdcard
+df -h /mnt/tfcard
 logread
 /etc/init.d/tsf-mount status
 ```
@@ -166,7 +166,7 @@ logread
 确需由安装器初始化时，命令为：
 
 ```sh
-./install.sh install --init-card --data-mount /mnt/sdcard
+./install.sh install --init-card --data-mount /mnt/tfcard
 ```
 
 **该操作可能清空整张数据卡。执行前必须核对设备路径并备份。**
@@ -177,8 +177,8 @@ logread
 
 ```sh
 cat /proc/mounts
-df -h /mnt/sdcard
-df -i /mnt/sdcard
+df -h /mnt/tfcard
+df -i /mnt/tfcard
 logread
 dmesg
 ```
@@ -199,7 +199,7 @@ dmesg
 /etc/init.d/tesla-live status
 ps w
 python3 /opt/tesla-sentry/tesla-live-sync.py --dump
-tail -n 100 /mnt/sdcard/tesla-sentry/logs/tesla-live.log
+tail -n 100 /mnt/tfcard/logs/tesla-live.log
 logread
 ```
 
@@ -239,7 +239,7 @@ python3 /opt/tesla-sentry/tesla-live-sync.py --dump
 
 # 诊断音频写入；会短暂停止USB导出，需避开录像
 sh /opt/tesla-sentry/tsf-maintenance.sh audio
-tail -n 100 /mnt/sdcard/tesla-sentry/logs/tesla-sync.log
+tail -n 100 /mnt/tfcard/logs/tesla-sync.log
 ```
 
 音频任务出现 `busy` 表示镜像最近仍在写入，出现 `SKIP-MANAGED` 表示网页正在管理 U 盘，出现 `SKIP-LOCKED` 表示其他任务持锁。这些通常都是保护机制，不应通过删锁文件绕过。
@@ -252,8 +252,8 @@ tail -n 100 /mnt/sdcard/tesla-sentry/logs/tesla-sync.log
 losetup -a
 cat /proc/mounts
 ps w
-tail -n 100 /mnt/sdcard/tesla-sentry/logs/tesla-gadget.log
-tail -n 100 /mnt/sdcard/tesla-sentry/logs/tesla-sync.log
+tail -n 100 /mnt/tfcard/logs/tesla-gadget.log
+tail -n 100 /mnt/tfcard/logs/tesla-sync.log
 ```
 
 处理原则：
@@ -427,10 +427,10 @@ iOS 单路全屏使用页面内全屏容器和自定义控件，视频仍由 iOS
 检查网页中的分类保留天数、事件数、容量、RecentClips 滚动窗口和锁定状态，再检查：
 
 ```sh
-df -h /mnt/sdcard
-df -i /mnt/sdcard
+df -h /mnt/tfcard
+df -i /mnt/tfcard
 cat /proc/mounts
-tail -n 100 /mnt/sdcard/tesla-sentry/logs/tesla-live.log
+tail -n 100 /mnt/tfcard/logs/tesla-live.log
 ```
 
 归档总上限、驾驶记录及分类限制中的 0 通常表示不按该项清理，但仍受磁盘空闲保护。转码缓存网页范围为 1–64 G，不应当把缓存填 0 理解成无限。

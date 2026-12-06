@@ -1,7 +1,7 @@
 #!/bin/sh /etc/rc.common
 # Mount the F50 data card by filesystem UUID before starting the Tesla apps.
 # The card is a normal MBR/ext4 filesystem; the virtual Tesla disk remains
-# a separate exFAT image inside /mnt/sdcard/tesla-sentry.
+# a separate exFAT image at /mnt/tfcard/teslacam.img.
 
 START=08
 STOP=99
@@ -24,7 +24,11 @@ load_conf() {
 }
 load_conf
 UUID=${TSF_CARD_UUID:-}
-MNT=${TSF_CARD_MNT:-/mnt/sdcard}
+MNT=${TSF_CARD_MNT:-/mnt/tfcard}
+# 旧配置平滑迁移: 旧版挂载点为 /mnt/sdcard, 统一改到 /mnt/tfcard
+case "$MNT" in
+    /mnt/sdcard|/mnt/sdcard/*) MNT=/mnt/tfcard ;;
+esac
 REPAIR_TRIED=0
 # 挂载点防呆: 旧配置若指向系统目录, 覆盖挂载会让设备不可用
 case "$MNT" in
@@ -32,8 +36,8 @@ case "$MNT" in
     /lib|/lib/*|/lib64|/lib64/*|/opt|/opt/*|/overlay|/overlay/*|/proc|/proc/*|\
     /rom|/rom/*|/root|/root/*|/sbin|/sbin/*|/sys|/sys/*|/tmp|/tmp/*|\
     /usr|/usr/*|/var|/var/*|/www|/www/*)
-        logger -t tsf-mount "挂载点 $MNT 不合法, 回退到 /mnt/sdcard"
-        MNT=/mnt/sdcard
+        logger -t tsf-mount "挂载点 $MNT 不合法, 回退到 /mnt/tfcard"
+        MNT=/mnt/tfcard
         ;;
 esac
 TSF_DIR=${TSF_DIR:-/opt/tesla-sentry}

@@ -19,9 +19,33 @@
 [ -f /etc/tesla-sentry.conf ] && . /etc/tesla-sentry.conf
 
 : "${TSF_DIR:=/opt/tesla-sentry}"
-: "${TSF_VIDEO_ROOT:=/mnt/sdcard/tesla-sentry}"
-: "${TSF_IMG:=$TSF_VIDEO_ROOT/img/teslacam.img}"
+if [ "${TSF_STORAGE_MODE:-card}" = "internal" ]; then
+    : "${TSF_VIDEO_ROOT:=/mnt/mmc}"
+else
+    : "${TSF_VIDEO_ROOT:=/mnt/tfcard}"
+fi
+case "$TSF_VIDEO_ROOT" in
+    /mnt/sdcard) TSF_VIDEO_ROOT=/mnt/tfcard ;;
+    /mnt/sdcard/*) TSF_VIDEO_ROOT=/mnt/tfcard${TSF_VIDEO_ROOT#/mnt/sdcard} ;;
+esac
+case "$TSF_VIDEO_ROOT" in */tesla-sentry) TSF_VIDEO_ROOT=${TSF_VIDEO_ROOT%/tesla-sentry} ;; esac
+: "${TSF_IMG:=$TSF_VIDEO_ROOT/teslacam.img}"
+case "${TSF_IMG:-}" in
+    /mnt/sdcard) TSF_IMG=/mnt/tfcard/teslacam.img ;;
+    /mnt/sdcard/*) TSF_IMG=/mnt/tfcard${TSF_IMG#/mnt/sdcard} ;;
+esac
+case "${TSF_IMG:-}" in
+    */tesla-sentry/img/teslacam.img) TSF_IMG="${TSF_IMG%/tesla-sentry/img/teslacam.img}/teslacam.img" ;;
+    */img/teslacam.img) TSF_IMG="${TSF_IMG%/img/teslacam.img}/teslacam.img" ;;
+esac
 : "${TSF_ARCHIVE:=$TSF_VIDEO_ROOT/archive}"
+case "${TSF_ARCHIVE:-}" in
+    /mnt/sdcard) TSF_ARCHIVE=/mnt/tfcard/archive ;;
+    /mnt/sdcard/*) TSF_ARCHIVE=/mnt/tfcard${TSF_ARCHIVE#/mnt/sdcard} ;;
+esac
+case "${TSF_ARCHIVE:-}" in
+    */tesla-sentry/archive) TSF_ARCHIVE="${TSF_ARCHIVE%/tesla-sentry/archive}/archive" ;;
+esac
 : "${TSF_MNT:=/tmp/teslamnt}"
 : "${TSF_IDLE:=600}"
 : "${TSF_LOG_DIR:=$TSF_DIR}"

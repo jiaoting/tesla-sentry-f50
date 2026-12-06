@@ -61,8 +61,8 @@ def arguments(argv=None):
     parser.add_argument('--init-card', action='store_true',
                         help='显式允许安装时格式化并挂载数据盘为 ext4（会清空该卡数据）；不加此项安装器不会挂载数据盘')
     parser.add_argument('--start', action='store_true', help='安装成功后启动；仅与 --apply 一起使用')
-    parser.add_argument('--data-mount', default='/mnt/sdcard',
-                        help='视频存储（镜像+归档）所在盘的挂载点，建议 TF 卡；F50 默认 /dev/mmcblk1p1 挂载到 /mnt/sdcard')
+    parser.add_argument('--data-mount', default='/mnt/tfcard',
+                        help='视频存储（镜像+归档）所在盘的挂载点，建议 TF 卡；F50 默认 /dev/mmcblk1p1 挂载到 /mnt/tfcard')
     parser.add_argument('--size-gb', type=int, default=64,
                         help='兼容旧命令；全新安装不再预建镜像，容量在网页「存储分配」里设置')
     parser.add_argument('--archive-gb', type=int, default=34,
@@ -405,13 +405,18 @@ class Installer:
         # 兼容误把「数据目录」当挂载点传入: 去掉尾部的 tesla-sentry, 保证只保留单层
         while mount.endswith('/tesla-sentry'):
             mount = mount[:-len('/tesla-sentry')]
-        return mount + '/tesla-sentry'
+        # 旧挂载点平滑迁移: 新规则统一使用 /mnt/tfcard
+        if mount == '/mnt/sdcard':
+            mount = '/mnt/tfcard'
+        return mount or '/mnt/tfcard'
 
     def validate_options(self):
         mount = self.args.data_mount.rstrip('/')
         # --data-mount 应为卡片挂载点; 误传成 .../tesla-sentry 时自动纠正, 避免出现双层目录
         while mount.endswith('/tesla-sentry'):
             mount = mount[:-len('/tesla-sentry')]
+        if mount == '/mnt/sdcard':
+            mount = '/mnt/tfcard'
         if mount != self.args.data_mount:
             print('提示：--data-mount 应为数据卡挂载点，已修正为 %s' % mount)
             self.args.data_mount = mount
@@ -550,9 +555,9 @@ class Installer:
         settings = dict(TSF_DIR=APP, TSF_CARD_UUID=self.device['uuid'],
                         TSF_CARD_MNT=self.args.data_mount,
                         TSF_VIDEO_ROOT=self.data_home,
-                        TSF_IMG=self.data_home + '/img/teslacam.img',
+                        TSF_IMG=self.data_home + '/teslacam.img',
                         TSF_ARCHIVE=self.data_home + '/archive',
-                        TSF_TRANSCODE_DIR=self.data_home + '/archive/transcode_cache',
+                        TSF_TRANSCODE_DIR=self.data_home + '/transcode_cache',
                         TSF_LOG_DIR=self.data_home + '/logs',
                         TSF_LIVE_LOG=self.data_home + '/logs/tesla-live.log',
                         TSF_LIVE_STATE=self.data_home + '/live-state.json',
@@ -625,7 +630,7 @@ class Installer:
         comments = {
             'TSF_DIR': '程序安装目录', 'TSF_CARD_UUID': 'F50 数据卡 UUID',
             'TSF_CARD_MNT': 'F50 数据卡挂载点',
-            'TSF_VIDEO_ROOT': '视频存储根目录: img/ 放车机镜像, archive/ 放归档',
+            'TSF_VIDEO_ROOT': '视频存储根目录: 镜像在根目录, archive/ 放归档, transcode_cache/ 放缓存',
             'TSF_IMG': '车机 U 盘镜像路径 (exFAT 稀疏文件)', 'TSF_ARCHIVE': '归档区目录',
             'TSF_TRANSCODE_DIR': '转码缓存目录', 'TSF_LOG_DIR': '运行日志目录',
             'TSF_LIVE_LOG': '实时同步日志路径', 'TSF_LIVE_STATE': '实时同步状态文件路径',
@@ -1620,7 +1625,7 @@ class Installer:
             video_root = collapse_dup_sentry(str(Path(old['TSF_ARCHIVE']).parent))
         if not video_root:
             video_root = self.data_home
-        image = collapse_dup_sentry(old.get('TSF_IMG') or video_root + '/img/teslacam.img')
+        image = collapse_dup_sentry(old.get('TSF_IMG') or video_root + '/teslacam.img')
         archive = collapse_dup_sentry(old.get('TSF_ARCHIVE') or video_root + '/archive')
         if not self.path(image).is_file():
             # 全新安装尚未在网页里创建镜像; 原地升级继续, 不阻止程序更新
@@ -1808,7 +1813,7 @@ class Installer:
             print('实时同步服务已启动。')
         except InstallError:
             print('提示：实时同步服务未启动（数据卡未就绪或未挂载时属正常）。')
-        expected = self.data_home + '/img/teslacam.img'
+        expected = self.data_home + '/teslacam.img'
         lun = self.path(self.device['gadget']) / 'functions/mass_storage.0/lun.0/file'
         # 全新安装还没有镜像: 此时不校验 USB 绑定, 等网页首次设置创建镜像后再自动导出
         if os.path.isfile(expected) and lun.read_text().strip() != expected:
